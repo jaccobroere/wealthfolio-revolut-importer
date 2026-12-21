@@ -151,4 +151,38 @@ describe('validateRow', () => {
     expect(o.draft?.totalAmount.amount).toBe('225');
     expect(o.draft?.rawSignedAmount).toBe('-225');
   });
+
+  it('blocks asset-backed rows with a missing ticker using a safe reason', () => {
+    for (const type of ['BUY - MARKET', 'SELL - MARKET', 'DIVIDEND']) {
+      const o = validateRow(
+        row({
+          type,
+          ticker: '  ',
+          ...(type === 'DIVIDEND'
+            ? { quantity: '', pricePerShare: '', totalAmount: 'EUR 5.00', currency: 'EUR' }
+            : {}),
+        }),
+        2,
+      );
+      expect(o.kind).toBe('invalid');
+      expect(o.reasons).toContain('ticker.missing');
+      expect(o.draft).toBeUndefined();
+    }
+  });
+
+  it('accepts a ticker-bearing commission refund as a credit', () => {
+    const o = validateRow(
+      row({
+        type: 'COMMISSION REFUND',
+        ticker: 'SYNA',
+        quantity: '',
+        pricePerShare: '',
+        totalAmount: 'EUR 1.50',
+        currency: 'EUR',
+      }),
+      2,
+    );
+    expect(o.kind).toBe('imported');
+    expect(o.draft).toMatchObject({ activityType: 'CREDIT', ticker: 'SYNA' });
+  });
 });

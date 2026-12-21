@@ -20,15 +20,21 @@
  *    without its security.
  * 6. Use the host import result for authoritative created/duplicate outcomes.
  */
-import type { ActivityImport, HostAPI } from '@wealthfolio/addon-sdk';
+import type { ActivityImport, HostAPI, ImportMappingData } from '@wealthfolio/addon-sdk';
 
-import type { ActivityDraft } from '../domain/activity-draft';
+import { isAssetBackedActivityType, type ActivityDraft } from '../domain/activity-draft';
 import { matchExistingActivities } from '../duplicates/existing-match';
 import { repeatOccurrences } from '../duplicates/repeat-occurrence';
 import { buildDuplicateIndex } from './duplicate-index';
 import { toActivityCreate, toActivityImport } from './convert-activity';
 import { toExistingActivities, toMatchable } from './existing-activities';
-import { getActivities, checkImport, importCheckedActivities, saveCreates } from './api';
+import {
+  getActivities,
+  getImportMapping,
+  checkImport,
+  importCheckedActivities,
+  saveCreates,
+} from './api';
 import type { ImportFlowResult, PreparedDraft } from './types';
 import { IMPORTER_ID } from './types';
 
@@ -98,8 +104,11 @@ export async function prepareDrafts(
     const draft = drafts[i];
     const fingerprint = fingerprints[i];
     const sourceRowNumber = sourceRowNumbers[i];
-    const isCash = !draft.ticker || draft.ticker.length === 0;
-    const asset = isCash ? undefined : ((await resolveAsset?.(draft)) ?? { symbol: draft.ticker });
+    const isAssetBacked =
+      isAssetBackedActivityType(draft.activityType) && draft.ticker.trim() !== '';
+    const asset = isAssetBacked
+      ? ((await resolveAsset?.(draft)) ?? { symbol: draft.ticker })
+      : undefined;
     const occurrence = occurrences[i] ?? 1;
     prepared.push({
       draft,
@@ -176,12 +185,21 @@ export async function runImport(
   }
 
   // 3. Read what is already on this account. Legacy importer metadata is
-  // still honored; everything else is matched on content.
+  // still honored; everything else is matched on content. Mapping alias
+  // history is read so pre-existing assets without metadata can still be
+  // recognized across a mapping change.
   const existing = await getActivities(api, accountId);
+  let mapping: ImportMappingData | undefined;
+  try {
+    mapping = await getImportMapping(api, accountId, IMPORTER_ID);
+  } catch {
+    // Alias history is optional; content matching still works without it.
+    mapping = undefined;
+  }
   const index = buildDuplicateIndex(existing);
   const contentMatch = matchExistingActivities(
     validPrepared.map((p) => toMatchable(p.draft, p.asset)),
-    toExistingActivities(existing),
+    toExistingActivities(existing, mapping),
   );
 
   // 4. Partition into new rows and rows already on the account.

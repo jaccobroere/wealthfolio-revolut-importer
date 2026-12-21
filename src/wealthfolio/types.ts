@@ -7,12 +7,15 @@
  */
 import type { AssetResolutionInput } from '@wealthfolio/addon-sdk';
 
+import packageJson from '../../package.json';
+
 /** Add-on id as declared in `manifest.json`. Used to isolate this add-on's
  * metadata entries from other importers' entries on the same account. */
 export const IMPORTER_ID = 'revolut-importer';
 
-/** Add-on version, recorded in metadata for forward-compatibility. */
-export const IMPORTER_VERSION = '0.2.0';
+/** Add-on version, recorded in metadata for forward-compatibility. Kept in
+ * sync with the package/manifest version instead of a stale constant. */
+export const IMPORTER_VERSION: string = packageJson.version;
 
 /** Source schema version fingerprinted into every activity. */
 export const SOURCE_SCHEMA_VERSION = 'revolut-investment-csv:v1';

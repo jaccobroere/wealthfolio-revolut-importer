@@ -1,279 +1,77 @@
 /**
- * Mapping step — account selection + explicit ticker resolution.
+ * Mapping step — destination account selection + explicit ticker resolution.
  *
- * This step:
- * 1. Loads accounts via `ctx.api.accounts.getAll()` (delegated to
- *    {@link AccountSelect}).
- * 2. For every unseen traded-security ticker, runs the broad search
- *    (`broad-search.ts`) and ranks listings with `listing-choice.ts`: same
- *    instrument → traded currency → preferred exchanges. Nothing is accepted
- *    without a reviewer action; "Accept suggested listings" takes only a
- *    listing that is the same instrument, in the traded currency, and
- *    strictly first on exchange preference. A saved mapping is reused only
- *    after canonical-identity (symbol+MIC+provider) re-verification.
- * 3. Unresolved / ambiguous tickers block progression to review.
+ * Saved mappings, search state, preferred exchanges, and persistence are
+ * owned by the page controller and the always-available Mappings & settings
+ * panel. This step renders ticker resolution cards and a compact settings
+ * summary that opens that panel.
  *
  * Privacy: shows the normalized source ticker and the resolved canonical
  * identity only. Never displays raw rows or balances.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@wealthfolio/ui';
 import { Button } from '@wealthfolio/ui';
 import { Card, CardContent, CardHeader, CardTitle } from '@wealthfolio/ui';
-import type { HostAPI, ImportMappingData, SymbolSearchResult } from '@wealthfolio/addon-sdk';
-import type { BatchResult } from '../domain/import-outcome';
-import type { TickerEntry, TickerResolution, UploadSummary } from '../state/import-state';
-import { buildTickerEntries } from '../state/import-state';
+import type { Account, SymbolSearchResult } from '@wealthfolio/addon-sdk';
+import type { TickerEntry, UploadSummary } from '../state/import-state';
 import { AccountSelect } from './account-select';
-import {
-  countSavedMappings,
-  readPreferredExchanges,
-  readSavedMappings,
-  resultToIdentity,
-  resolveSymbol,
-  withPreferredExchanges,
-  withSavedMapping,
-  withoutAllSavedMappings,
-  withoutSavedMapping,
-  type CanonicalIdentity,
-} from '../wealthfolio/symbol-mappings';
-import { broadSearch } from '../wealthfolio/broad-search';
-import {
-  DEFAULT_PREFERRED_EXCHANGES,
-  parseExchangeList,
-  rankListings,
-  suggestListing,
-  type RankedListing,
-} from '../mapping/listing-choice';
-import { IMPORTER_ID } from '../wealthfolio/types';
-import { MappingPersistence } from '../wealthfolio/mapping-persistence';
+import { resultToIdentity, type CanonicalIdentity } from '../wealthfolio/symbol-mappings';
+import { rankListings, suggestListing, type RankedListing } from '../mapping/listing-choice';
 
 export interface MappingStepProps {
-  api: HostAPI;
-  batch: BatchResult;
-  /** Privacy-safe aggregate retained after the upload step unmounts. */
   uploadSummary: UploadSummary;
+  accounts: readonly Account[];
   accountId: string | null;
-  tickers: Readonly<Record<string, TickerEntry>>;
+  accountsLoading: boolean;
+  accountsError: string | null;
+  onRetryAccounts: () => void;
   onSelectAccount: (accountId: string) => void;
-  onTickersInitialized: (tickers: Readonly<Record<string, TickerEntry>>) => void;
-  onTickerResolved: (ticker: string, identity: CanonicalIdentity, fromSaved?: boolean) => void;
-  onTickerResolutionSet: (ticker: string, resolution: TickerResolution) => void;
+  tickers: Readonly<Record<string, TickerEntry>>;
+  preferredExchanges: readonly string[];
+  mappingsReady: boolean;
+  mappingsLoading: boolean;
+  mappingsLoadError: string | null;
+  rememberedCount: number;
+  tickerSearching: string | null;
+  tickerSearchError: string | null;
+  mappingPersistError: string | null;
+  accepting: boolean;
+  onOpenMappingsSettings: () => void;
+  onResolveTicker: (ticker: string, identity: CanonicalIdentity) => Promise<void> | void;
+  onForgetTicker: (ticker: string, results: SymbolSearchResult[]) => Promise<void> | void;
+  onRetrySearch: (ticker: string, query?: string) => Promise<void> | void;
+  onAcceptSuggested: () => Promise<void> | void;
   onContinue: () => void;
   onBack: () => void;
 }
 
 export function MappingStep({
-  api,
-  batch,
   uploadSummary,
+  accounts,
   accountId,
-  tickers,
+  accountsLoading,
+  accountsError,
+  onRetryAccounts,
   onSelectAccount,
-  onTickersInitialized,
-  onTickerResolved,
-  onTickerResolutionSet,
+  tickers,
+  preferredExchanges,
+  mappingsReady,
+  mappingsLoading,
+  mappingsLoadError,
+  rememberedCount,
+  tickerSearching,
+  tickerSearchError,
+  mappingPersistError,
+  accepting,
+  onOpenMappingsSettings,
+  onResolveTicker,
+  onForgetTicker,
+  onRetrySearch,
+  onAcceptSuggested,
   onContinue,
   onBack,
 }: MappingStepProps) {
-  const [savedMappings, setSavedMappings] = useState<Map<string, CanonicalIdentity>>(new Map());
-  const [searching, setSearching] = useState<string | null>(null);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [persistError, setPersistError] = useState<string | null>(null);
-  const [mappingsReady, setMappingsReady] = useState(false);
-  const [preferredExchanges, setPreferredExchanges] = useState<string[]>([
-    ...DEFAULT_PREFERRED_EXCHANGES,
-  ]);
-  const [rememberedCount, setRememberedCount] = useState(0);
-  const [accepting, setAccepting] = useState(false);
-  const mappingPersistence = useRef(new MappingPersistence(api, IMPORTER_ID));
-
-  // Initialize ticker entries once the batch is available.
-  useEffect(() => {
-    if (batch.outcomes.length === 0) return;
-    const entries = buildTickerEntries(batch);
-    onTickersInitialized(entries);
-  }, [batch]);
-
-  // When an account is selected, load saved mappings for re-verification.
-  useEffect(() => {
-    if (!accountId) {
-      setSavedMappings(new Map());
-      setMappingsReady(false);
-      return;
-    }
-    let cancelled = false;
-    setSavedMappings(new Map());
-    setMappingsReady(false);
-    api.activities
-      .getImportMapping(accountId, IMPORTER_ID)
-      .then((mapping: ImportMappingData) => {
-        if (cancelled) return;
-        setSavedMappings(readSavedMappings(mapping));
-        setRememberedCount(countSavedMappings(mapping));
-        setPreferredExchanges(readPreferredExchanges(mapping) ?? [...DEFAULT_PREFERRED_EXCHANGES]);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        // Saved mappings are optional; absence is not fatal.
-        setSavedMappings(new Map());
-      })
-      .finally(() => {
-        if (!cancelled) setMappingsReady(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [api, accountId]);
-
-  // Auto-resolve tickers that have a verified saved mapping. For tickers
-  // without a saved mapping, run a search so the user can confirm. The first
-  // result is NEVER auto-selected.
-  useEffect(() => {
-    if (!accountId || !mappingsReady) return;
-    let cancelled = false;
-    (async () => {
-      for (const entry of Object.values(tickers)) {
-        if (cancelled) return;
-        if (entry.resolution.status !== 'pending') continue;
-        setSearching(entry.ticker);
-        try {
-          const found = await searchWithSaved(entry);
-          if (cancelled) return;
-          applySearch(entry.ticker, found);
-        } catch {
-          if (cancelled) return;
-          setSearchError('Wealthfolio could not search this ticker. Try again before importing.');
-        } finally {
-          if (!cancelled) setSearching(null);
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    accountId,
-    api.market,
-    mappingsReady,
-    onTickerResolutionSet,
-    onTickerResolved,
-    savedMappings,
-    tickers,
-  ]);
-
-  async function handleResolve(ticker: string, identity: CanonicalIdentity): Promise<void> {
-    onTickerResolved(ticker, identity);
-    if (!accountId) return;
-    setPersistError(null);
-    try {
-      const updated = await mappingPersistence.current.update(accountId, (mapping) =>
-        withSavedMapping(mapping, ticker, identity),
-      );
-      setSavedMappings(readSavedMappings(updated));
-      setRememberedCount(countSavedMappings(updated));
-    } catch {
-      setPersistError('Wealthfolio could not save this mapping. You can retry the selection.');
-    }
-  }
-
-  async function handleForget(ticker: string, results: SymbolSearchResult[]): Promise<void> {
-    if (!accountId) return;
-    setPersistError(null);
-    try {
-      const updated = await mappingPersistence.current.update(accountId, (mapping) =>
-        withoutSavedMapping(mapping, ticker),
-      );
-      setSavedMappings(readSavedMappings(updated));
-      setRememberedCount(countSavedMappings(updated));
-      onTickerResolutionSet(
-        ticker,
-        results.length > 0 ? { status: 'candidates', results } : { status: 'no-results' },
-      );
-    } catch {
-      setPersistError('Wealthfolio could not remove the remembered mapping. Try again.');
-    }
-  }
-
-  /**
-   * Search a ticker. Saved mappings are re-verified against their own listing
-   * (e.g. `IWDA.AS`) first, then against the broad search; only when nothing
-   * is found at all is a saved mapping trusted as-is (offline re-import).
-   */
-  async function searchWithSaved(entry: TickerEntry): Promise<SearchOutcome> {
-    const saved = savedMappings.get(entry.ticker);
-    const direct = saved
-      ? await api.market.searchTicker(saved.providerSymbol ?? saved.symbol).catch(() => [])
-      : [];
-    if (saved && direct.length > 0) {
-      const outcome = resolveSymbol(entry.ticker, savedMappings, direct);
-      if (outcome.status === 'resolved') return { outcome, results: direct };
-    }
-    const broad = await broadSearch(api, {
-      ticker: entry.ticker,
-      ...(entry.tradedCurrency ? { tradedCurrency: entry.tradedCurrency } : {}),
-    });
-    const results = [...direct, ...broad.results];
-    return {
-      outcome: resolveSymbol(entry.ticker, savedMappings, results),
-      results,
-      ...(broad.anchorName ? { anchorName: broad.anchorName } : {}),
-    };
-  }
-
-  function applySearch(ticker: string, found: SearchOutcome): void {
-    const { outcome, results, anchorName } = found;
-    const anchor = anchorName ? { anchorName } : {};
-    if (outcome.status === 'resolved' && outcome.fromSaved) {
-      onTickerResolved(ticker, outcome.identity, true);
-    } else if (outcome.status === 'blocked') {
-      onTickerResolutionSet(ticker, { status: 'stale', results, ...anchor });
-    } else if (results.length === 0) {
-      onTickerResolutionSet(ticker, { status: 'no-results' });
-    } else {
-      onTickerResolutionSet(ticker, { status: 'candidates', results, ...anchor });
-    }
-  }
-
-  async function handleRetrySearch(ticker: string, query?: string): Promise<void> {
-    const entry = tickers[ticker];
-    if (!accountId || searching || !entry) return;
-    setSearchError(null);
-    setSearching(ticker);
-    try {
-      const custom = query?.trim();
-      if (custom) {
-        // The reviewer's own search: shown as candidates, ranked against the
-        // instrument the broad search anchored on.
-        const results = await api.market.searchTicker(custom);
-        const previous = entry.resolution;
-        const anchorName =
-          previous.status === 'candidates' || previous.status === 'stale'
-            ? previous.anchorName
-            : undefined;
-        onTickerResolutionSet(
-          ticker,
-          results.length === 0
-            ? { status: 'no-results' }
-            : { status: 'candidates', results, ...(anchorName ? { anchorName } : {}) },
-        );
-      } else {
-        const found = await searchWithSaved(entry);
-        // "Change" on a resolved ticker always reopens the choice.
-        applySearch(
-          ticker,
-          entry.resolution.status === 'resolved' && found.outcome.status === 'resolved'
-            ? { ...found, outcome: { status: 'ambiguous', results: found.results } }
-            : found,
-        );
-      }
-    } catch {
-      setSearchError('Wealthfolio could not search this ticker. Try again before importing.');
-    } finally {
-      setSearching(null);
-    }
-  }
-
   function rankFor(entry: TickerEntry): RankedListing<SymbolSearchResult>[] {
     const r = entry.resolution;
     if (r.status !== 'candidates' && r.status !== 'stale') return [];
@@ -282,72 +80,6 @@ export function MappingStep({
       ...(r.anchorName ? { anchorName: r.anchorName } : { sourceSymbol: entry.ticker }),
       preferredExchanges,
     });
-  }
-
-  /** Accept the suggested listing for every ticker awaiting a choice. */
-  async function handleAcceptSuggested(): Promise<void> {
-    if (!accountId || accepting) return;
-    setAccepting(true);
-    setPersistError(null);
-    try {
-      const accepted: [string, CanonicalIdentity][] = [];
-      for (const entry of Object.values(tickers)) {
-        if (entry.resolution.status !== 'candidates') continue;
-        const suggested = suggestListing(rankFor(entry));
-        if (!suggested) continue;
-        const identity = resultToIdentity(suggested.candidate);
-        onTickerResolved(entry.ticker, identity);
-        accepted.push([entry.ticker, identity]);
-      }
-      if (accepted.length === 0) return;
-      const updated = await mappingPersistence.current.update(accountId, (mapping) =>
-        accepted.reduce(
-          (next, [ticker, identity]) => withSavedMapping(next, ticker, identity),
-          mapping,
-        ),
-      );
-      setSavedMappings(readSavedMappings(updated));
-      setRememberedCount(countSavedMappings(updated));
-    } catch {
-      setPersistError('Wealthfolio could not save these mappings. They apply to this import.');
-    } finally {
-      setAccepting(false);
-    }
-  }
-
-  async function handleForgetAll(): Promise<void> {
-    if (!accountId) return;
-    setPersistError(null);
-    try {
-      const verified = await mappingPersistence.current.updateAndRead(
-        accountId,
-        withoutAllSavedMappings,
-      );
-      if (countSavedMappings(verified) !== 0) {
-        setPersistError('Wealthfolio did not clear the remembered mappings. Nothing was reset.');
-        return;
-      }
-      setSavedMappings(new Map());
-      setRememberedCount(0);
-      for (const entry of Object.values(tickers)) {
-        onTickerResolutionSet(entry.ticker, { status: 'pending' });
-      }
-    } catch {
-      setPersistError('Wealthfolio could not clear the remembered mappings. Nothing was reset.');
-    }
-  }
-
-  async function handleSavePreferred(exchanges: string[]): Promise<void> {
-    const next = exchanges.length > 0 ? exchanges : [...DEFAULT_PREFERRED_EXCHANGES];
-    setPreferredExchanges(next);
-    if (!accountId) return;
-    try {
-      await mappingPersistence.current.update(accountId, (mapping) =>
-        withPreferredExchanges(mapping, next),
-      );
-    } catch {
-      setPersistError('Wealthfolio could not save the preferred exchanges. They apply only here.');
-    }
   }
 
   const entries = Object.values(tickers);
@@ -370,7 +102,18 @@ export function MappingStep({
         </CardContent>
       </Card>
 
-      <AccountSelect api={api} accountId={accountId} onSelect={onSelectAccount} />
+      <AccountSelect
+        accounts={accounts}
+        accountId={accountId}
+        onChange={onSelectAccount}
+        loading={accountsLoading}
+        error={accountsError}
+        onRetry={onRetryAccounts}
+        disabled={accepting}
+        id="revolut-account-select-mapping"
+        ariaLabel="Destination account"
+        title="Destination account"
+      />
 
       <Card>
         <CardHeader>
@@ -384,15 +127,28 @@ export function MappingStep({
             hold for each ticker below, or search for another one.
           </p>
 
-          {accountId && entries.length > 0 && (
-            <MappingSettings
-              preferredExchanges={preferredExchanges}
-              onSave={handleSavePreferred}
-              rememberedCount={rememberedCount}
-              onForgetAll={handleForgetAll}
-              disabled={accepting}
-            />
-          )}
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3"
+            data-testid="mapping-settings-summary"
+          >
+            <p className="text-muted-foreground text-sm" role="status" aria-live="polite">
+              {!accountId
+                ? 'Select a destination account to manage saved mappings and preferred exchanges.'
+                : mappingsLoading
+                  ? 'Loading remembered mappings…'
+                  : mappingsLoadError
+                    ? 'Remembered mappings could not be loaded.'
+                    : `${rememberedCount} remembered mapping${rememberedCount === 1 ? '' : 's'} for this account.`}
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={onOpenMappingsSettings}
+              data-testid="manage-mappings-settings"
+            >
+              Manage mappings &amp; settings
+            </Button>
+          </div>
 
           {entries.some(
             (e) => e.resolution.status === 'candidates' && suggestListing(rankFor(e)),
@@ -401,8 +157,8 @@ export function MappingStep({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={accepting}
-                onClick={() => void handleAcceptSuggested()}
+                disabled={accepting || !accountId}
+                onClick={() => void onAcceptSuggested()}
                 data-testid="accept-all-suggested"
               >
                 Accept suggested listings
@@ -424,33 +180,30 @@ export function MappingStep({
             <TickerRow
               key={entry.ticker}
               entry={entry}
-              searching={searching === entry.ticker}
-              onResolve={(identity) => handleResolve(entry.ticker, identity)}
+              searching={tickerSearching === entry.ticker}
+              busy={accepting}
+              onResolve={(identity) => onResolveTicker(entry.ticker, identity)}
               onForget={() =>
                 entry.resolution.status === 'stale'
-                  ? handleForget(entry.ticker, entry.resolution.results)
+                  ? onForgetTicker(entry.ticker, entry.resolution.results)
                   : undefined
               }
-              onRetry={(query) => handleRetrySearch(entry.ticker, query)}
+              onRetry={(query) => onRetrySearch(entry.ticker, query)}
               ranked={rankFor(entry)}
             />
           ))}
 
-          {!mappingsReady && accountId && (
-            <p className="text-muted-foreground text-sm">Loading account-specific mappings…</p>
-          )}
-
-          {searchError && (
+          {tickerSearchError && (
             <Alert variant="destructive">
               <AlertTitle>Search failed</AlertTitle>
-              <AlertDescription>{searchError}</AlertDescription>
+              <AlertDescription role="alert">{tickerSearchError}</AlertDescription>
             </Alert>
           )}
 
-          {persistError && (
+          {mappingPersistError && (
             <Alert variant="destructive">
               <AlertTitle>Could not save mapping</AlertTitle>
-              <AlertDescription>{persistError}</AlertDescription>
+              <AlertDescription role="alert">{mappingPersistError}</AlertDescription>
             </Alert>
           )}
         </CardContent>
@@ -468,22 +221,25 @@ export function MappingStep({
   );
 }
 
-interface SearchOutcome {
-  outcome: ReturnType<typeof resolveSymbol>;
-  results: SymbolSearchResult[];
-  anchorName?: string;
-}
-
 interface TickerRowProps {
   entry: TickerEntry;
   searching: boolean;
+  busy: boolean;
   ranked: RankedListing<SymbolSearchResult>[];
   onResolve: (identity: CanonicalIdentity) => Promise<void> | void;
   onForget: () => Promise<void> | void;
   onRetry: (query?: string) => Promise<void> | void;
 }
 
-function TickerRow({ entry, searching, ranked, onResolve, onForget, onRetry }: TickerRowProps) {
+function TickerRow({
+  entry,
+  searching,
+  busy,
+  ranked,
+  onResolve,
+  onForget,
+  onRetry,
+}: TickerRowProps) {
   const { resolution } = entry;
   const [query, setQuery] = useState('');
   const suggested = suggestListing(ranked);
@@ -514,7 +270,7 @@ function TickerRow({ entry, searching, ranked, onResolve, onForget, onRetry }: T
             variant="ghost"
             size="sm"
             onClick={() => void onRetry()}
-            disabled={searching}
+            disabled={searching || busy}
             data-testid={`change-mapping-${entry.ticker}`}
           >
             Change
@@ -544,6 +300,7 @@ function TickerRow({ entry, searching, ranked, onResolve, onForget, onRetry }: T
                 className={`block w-full rounded-md border px-3 py-2 text-left text-sm hover:bg-accent ${
                   r === suggested ? 'border-emerald-500' : ''
                 } ${r.sameInstrument ? '' : 'opacity-70'}`}
+                disabled={busy || searching}
                 onClick={() => onResolve(identity)}
                 data-testid={`ticker-candidate-${entry.ticker}-${r.index}`}
               >
@@ -577,7 +334,7 @@ function TickerRow({ entry, searching, ranked, onResolve, onForget, onRetry }: T
               variant="ghost"
               size="sm"
               onClick={() => void onForget()}
-              disabled={searching}
+              disabled={searching || busy}
               data-testid={`forget-saved-mapping-${entry.ticker}`}
             >
               Remove remembered mapping
@@ -601,6 +358,7 @@ function TickerRow({ entry, searching, ranked, onResolve, onForget, onRetry }: T
           className="mt-2 flex flex-wrap items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
+            if (searching || busy) return;
             void onRetry(query.trim() || undefined);
           }}
         >
@@ -608,6 +366,7 @@ function TickerRow({ entry, searching, ranked, onResolve, onForget, onRetry }: T
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            disabled={busy}
             placeholder="Search another ticker or name, e.g. IWDA.AS"
             className="h-8 flex-1 rounded-md border bg-background px-2 text-sm"
             aria-label={`Custom search for ${entry.ticker}`}
@@ -617,7 +376,7 @@ function TickerRow({ entry, searching, ranked, onResolve, onForget, onRetry }: T
             type="submit"
             variant="outline"
             size="sm"
-            disabled={searching}
+            disabled={searching || busy}
             data-testid={`custom-search-${entry.ticker}`}
           >
             {query.trim() ? 'Search' : 'Search again'}
@@ -625,105 +384,6 @@ function TickerRow({ entry, searching, ranked, onResolve, onForget, onRetry }: T
         </form>
       )}
       {searching && <div className="text-muted-foreground mt-2 text-sm">Searching…</div>}
-    </div>
-  );
-}
-
-/** Exchange preference and "forget remembered mappings" for the account. */
-function MappingSettings({
-  preferredExchanges,
-  onSave,
-  rememberedCount,
-  onForgetAll,
-  disabled,
-}: {
-  preferredExchanges: string[];
-  onSave: (exchanges: string[]) => Promise<void>;
-  rememberedCount: number;
-  onForgetAll: () => Promise<void>;
-  disabled: boolean;
-}) {
-  const [text, setText] = useState(preferredExchanges.join(', '));
-  const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => setText(preferredExchanges.join(', ')), [preferredExchanges]);
-  const dirty = parseExchangeList(text).join(',') !== preferredExchanges.join(',');
-
-  return (
-    <div className="space-y-3 rounded-md border p-3" data-testid="mapping-settings">
-      <form
-        className="space-y-1"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void onSave(parseExchangeList(text));
-        }}
-      >
-        <label className="text-sm font-medium" htmlFor="preferred-exchanges">
-          Preferred exchanges
-        </label>
-        <div className="flex items-center gap-2">
-          <input
-            id="preferred-exchanges"
-            type="text"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            className="h-8 flex-1 rounded-md border bg-background px-2 font-mono text-sm"
-            data-testid="preferred-exchanges"
-          />
-          <Button type="submit" variant="outline" size="sm" disabled={!dirty || disabled}>
-            Save
-          </Button>
-        </div>
-        <p className="text-muted-foreground text-xs">
-          Exchange codes (MIC) in order of preference, e.g. XAMS (Amsterdam), XETR (Xetra), XPAR
-          (Paris), XNAS/XNYS (US), XLON (London). Listings in the currency you traded in always come
-          first. Saved for this account.
-        </p>
-      </form>
-      <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-        <p className="text-muted-foreground flex-1 text-xs">
-          {rememberedCount > 0
-            ? `${rememberedCount} remembered mapping(s) for this account are applied automatically.`
-            : 'No remembered mappings for this account.'}
-        </p>
-        {confirming ? (
-          <>
-            <span className="text-xs">Forget all {rememberedCount} for this account?</span>
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={busy || disabled}
-              onClick={() => {
-                setBusy(true);
-                onForgetAll()
-                  .catch(() => {
-                    // Nothing changed; the button can be used again.
-                  })
-                  .finally(() => {
-                    setBusy(false);
-                    setConfirming(false);
-                  });
-              }}
-              data-testid="confirm-forget-all-mappings"
-            >
-              Forget all
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
-              Cancel
-            </Button>
-          </>
-        ) : (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={rememberedCount === 0 || disabled}
-            onClick={() => setConfirming(true)}
-            data-testid="forget-all-mappings"
-          >
-            Forget remembered mappings
-          </Button>
-        )}
-      </div>
     </div>
   );
 }

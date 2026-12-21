@@ -12,6 +12,23 @@ export type ActivityType =
 export type ActivitySubtype = 'FEE_REFUND' | 'BONUS';
 
 /**
+ * Activity types whose Wealthfolio representation carries a security asset.
+ * Every other type (cash movements and credits) is stored by Wealthfolio as a
+ * cash activity with no security, even when the source row carries a ticker
+ * (for example a `COMMISSION REFUND` on a position).
+ */
+export const ASSET_BACKED_ACTIVITY_TYPES: ReadonlySet<string> = new Set([
+  'BUY',
+  'SELL',
+  'DIVIDEND',
+]);
+
+/** True when this activity type is backed by a security/instrument asset. */
+export function isAssetBackedActivityType(type: string): boolean {
+  return ASSET_BACKED_ACTIVITY_TYPES.has(type.trim().toUpperCase());
+}
+
+/**
  * A normalized, decimal-safe draft derived from exactly one Revolut source
  * row. This is the pure-core representation; the Wealthfolio adapter
  * converts drafts into the published `ActivityImport` / `ActivityCreate`

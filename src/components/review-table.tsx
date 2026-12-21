@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { Button } from '@wealthfolio/ui';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@wealthfolio/ui';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { isAssetBackedActivityType } from '../domain/activity-draft';
 import type { RowOutcome } from '../domain/import-outcome';
 import type { RevolutSourceRow } from '../domain/revolut-row';
 import type { RowOverride, RowOverrides } from '../domain/row-override';
@@ -136,7 +137,12 @@ export function ReviewTable({
                 ) : null}
               </TableCell>
               <TableCell className="text-xs">
-                <SecurityCell ticker={o.draft?.ticker ?? ''} securityFor={securityFor} />
+                <SecurityCell
+                  ticker={
+                    o.draft && isAssetBackedActivityType(o.draft.activityType) ? o.draft.ticker : ''
+                  }
+                  securityFor={securityFor}
+                />
               </TableCell>
               <TableCell className="text-xs">{o.draft?.date.slice(0, 10) ?? '—'}</TableCell>
               <TableCell className="font-mono text-xs">{o.draft?.quantity ?? '—'}</TableCell>

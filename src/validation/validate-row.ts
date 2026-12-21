@@ -1,5 +1,5 @@
 import { Decimal } from 'decimal.js';
-import type { ActivityDraft } from '../domain/activity-draft';
+import { isAssetBackedActivityType, type ActivityDraft } from '../domain/activity-draft';
 import type { RowOutcome } from '../domain/import-outcome';
 import { isCurrencyCode, type MoneyValue } from '../domain/money-value';
 import { REVOLUT_SCHEMA_VERSION } from '../domain/revolut-row';
@@ -42,6 +42,11 @@ export function validateRow(row: RevolutSourceRow, rowIndex: number): RowOutcome
       sourceType: row.type,
       reasons: ['type.unknown'],
     };
+  }
+
+  // --- Ticker (required for asset-backed types only) --------------------
+  if (isAssetBackedActivityType(mapping.activityType) && row.ticker.trim() === '') {
+    reasons.push('ticker.missing');
   }
 
   // --- Currency column --------------------------------------------------
