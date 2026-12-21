@@ -20,6 +20,7 @@ import type { ActivityImport } from '@wealthfolio/addon-sdk';
 import type { ActivityDraft } from '../../src/domain/activity-draft';
 import { runImport } from '../../src/wealthfolio/import';
 import { buildDuplicateIndex } from '../../src/wealthfolio/duplicate-index';
+import { withSavedMapping } from '../../src/wealthfolio/symbol-mappings';
 import { createFakeHost, foreignSeededActivity, seededActivity } from './fake-host';
 
 /** A security that already exists in Wealthfolio. */
@@ -702,5 +703,338 @@ describe('Revolut adapter: repeated identical activities', () => {
 
     expect(host.importCalls[0]?.map((a) => a.comment)).toEqual([undefined, '#2']);
     expect(result.created).toBe(2);
+  });
+
+  it('imports a ticker-bearing credit as cash and re-imports it as existing (not unlinked)', async () => {
+    const credit = depositDraft({
+      activityType: 'CREDIT',
+      subtype: 'FEE_REFUND',
+      sourceType: 'COMMISSION REFUND',
+      ticker: 'SYNA',
+      date: '2024-05-02T08:00:00Z',
+      totalAmount: { currency: 'EUR', amount: '0.99' },
+      rawSignedAmount: '0.99',
+    });
+    const host = createFakeHost();
+    const resolveAsset = async () => {
+      throw new Error('a credit must never resolve an asset');
+    };
+
+    const first = await runImport(host.api, 'acct-1', [credit], ['fp-credit-1'], [2], resolveAsset);
+    expect(first.created).toBe(1);
+    expect(host.importCalls[0]?.[0]?.symbol).toBe('');
+    expect(host.storedActivities[0]?.assetSymbol).toBe('');
+    expect(host.storedActivities[0]?.assetId).toBe('');
+
+    const second = await runImport(
+      host.api,
+      'acct-1',
+      [credit],
+      ['fp-credit-1'],
+      [2],
+      resolveAsset,
+    );
+    expect(second.created).toBe(0);
+    expect(second.alreadyInAccount).toBe(1);
+    expect(second.alreadyInAccountUnlinked).toBe(0);
+    expect(host.importCalls).toHaveLength(1);
+  });
+});
+
+describe('Revolut adapter: cross-listing duplicate safety', () => {
+  const oldIdentity = { symbol: 'SYNOLD', exchangeMic: 'XAMS', providerId: 'yahoo' };
+  const newIdentity = { symbol: 'SYNNEW', exchangeMic: 'XNAS', providerId: 'yahoo' };
+  const resolveNew = async () => ({
+    symbol: 'SYNNEW',
+    exchangeMic: 'XNAS',
+    quoteCcy: 'USD',
+    instrumentType: 'EQUITY',
+  });
+  const synaBuy = (ticker = 'SYNA') =>
+    buyDraft({
+      date: '2024-03-11T14:02:00Z',
+      ticker,
+      quantity: '3',
+      unitPrice: { currency: 'USD', amount: '41.37' },
+      totalAmount: { currency: 'USD', amount: '124.10' },
+    });
+
+  it('recognizes a pre-existing asset after its saved mapping changed', async () => {
+    let mapping: Parameters<typeof withSavedMapping>[0] = {
+      accountId: 'acct-1',
+      fieldMappings: {},
+      activityMappings: {},
+      symbolMappings: {},
+      accountMappings: {},
+    };
+    mapping = withSavedMapping(mapping, 'SYNA', oldIdentity);
+    mapping = withSavedMapping(mapping, 'SYNA', newIdentity);
+
+    const legacy = seededActivity('acct-1', 'legacy-fp', {
+      id: 'legacy-buy',
+      metadata: undefined,
+      activityType: 'BUY',
+      date: new Date('2024-03-11T14:02:00Z'),
+      quantity: '3',
+      unitPrice: '41.37',
+      amount: '124.10',
+      currency: 'USD',
+      assetSymbol: 'SYNOLD',
+      exchangeMic: 'XAMS',
+      assetId: 'asset-old',
+    });
+    const host = createFakeHost({
+      activities: [legacy],
+      importMappings: { 'acct-1': mapping },
+      assets: [{ id: 'asset-new', symbol: 'SYNNEW', exchangeMic: 'XNAS' }],
+    });
+
+    const result = await runImport(host.api, 'acct-1', [synaBuy()], ['fp-buy-1'], [2], resolveNew);
+
+    expect(result.created).toBe(0);
+    expect(result.alreadyInAccount).toBe(1);
+    expect(result.alreadyInAccountUnlinked).toBe(0);
+    expect(host.importCalls).toHaveLength(0);
+  });
+
+  it('leaves a different symbol new when there is no source-ticker proof', async () => {
+    const legacy = seededActivity('acct-1', 'legacy-fp', {
+      id: 'legacy-buy',
+      metadata: undefined,
+      activityType: 'BUY',
+      date: new Date('2024-03-11T14:02:00Z'),
+      quantity: '3',
+      unitPrice: '41.37',
+      amount: '124.10',
+      currency: 'USD',
+      assetSymbol: 'SYNOLD',
+      exchangeMic: 'XAMS',
+      assetId: 'asset-old',
+    });
+    const host = createFakeHost({
+      activities: [legacy],
+      assets: [{ id: 'asset-new', symbol: 'SYNNEW', exchangeMic: 'XNAS' }],
+    });
+
+    const result = await runImport(host.api, 'acct-1', [synaBuy()], ['fp-buy-1'], [2], resolveNew);
+
+    expect(result.created).toBe(1);
+  });
+
+  it('propagates an unambiguous source ticker from a seeded sibling on the same asset', async () => {
+    const seeded = seededActivity('acct-1', 'seed-fp', {
+      id: 'seeded-buy',
+      metadata: {
+        metadataVersion: 1,
+        importerId: 'revolut-importer',
+        importerVersion: '0.6.1',
+        sourceSchemaVersion: 'revolut-investment-csv:v1',
+        sourceType: 'revolut-investment-csv',
+        sourceFingerprint: 'seed-fp',
+        sourceRowNumber: 2,
+        sourceTicker: 'SYNA',
+      },
+      activityType: 'BUY',
+      date: new Date('2024-03-11T14:02:00Z'),
+      quantity: '3',
+      unitPrice: '41.37',
+      amount: '124.10',
+      currency: 'USD',
+      assetSymbol: 'SYNNEW',
+      exchangeMic: 'XNAS',
+      assetId: 'asset-new',
+    });
+    const sibling = seededActivity('acct-1', 'sibling-fp', {
+      id: 'sibling-buy',
+      metadata: undefined,
+      activityType: 'BUY',
+      date: new Date('2024-03-12T14:02:00Z'),
+      quantity: '1',
+      unitPrice: '41.37',
+      amount: '41.37',
+      currency: 'USD',
+      assetSymbol: 'SYNNEW',
+      exchangeMic: 'XNAS',
+      assetId: 'asset-new',
+    });
+    const host = createFakeHost({
+      activities: [seeded, sibling],
+      assets: [{ id: 'asset-other', symbol: 'SYNA2', exchangeMic: 'XNAS' }],
+    });
+
+    const result = await runImport(
+      host.api,
+      'acct-1',
+      [
+        buyDraft({
+          date: '2024-03-12T14:02:00Z',
+          ticker: 'SYNA',
+          quantity: '1',
+          unitPrice: { currency: 'USD', amount: '41.37' },
+          totalAmount: { currency: 'USD', amount: '41.37' },
+        }),
+      ],
+      ['fp-buy-1'],
+      [2],
+      async () => ({
+        symbol: 'SYNA2',
+        exchangeMic: 'XNAS',
+        quoteCcy: 'USD',
+        instrumentType: 'EQUITY',
+      }),
+    );
+
+    // Different mapped symbol, but the draft and the metadata-less sibling
+    // share source ticker SYNA via the seeded activity on the same asset.
+    expect(result.created).toBe(0);
+    expect(result.alreadyInAccount).toBe(1);
+  });
+
+  it('ignores foreign-importer metadata sourceTickers when matching', async () => {
+    const foreign = foreignSeededActivity('acct-1', 'foreign-fp', 'degiro-importer');
+    const existing = {
+      ...foreign,
+      id: 'foreign-buy',
+      activityType: 'BUY' as never,
+      date: new Date('2024-03-11T14:02:00Z'),
+      quantity: '3',
+      unitPrice: '41.37',
+      amount: '124.10',
+      currency: 'USD',
+      assetSymbol: 'SYNNEW',
+      exchangeMic: 'XNAS',
+      assetId: 'asset-new',
+      metadata: {
+        metadataVersion: 1,
+        importerId: 'degiro-importer',
+        importerVersion: '1.1.0',
+        sourceSchemaVersion: '1',
+        sourceType: 'degiro-account-statement-csv',
+        sourceFingerprint: 'foreign-fp',
+        sourceRowNumber: 1,
+        sourceTicker: 'SYNA',
+      },
+    };
+    const host = createFakeHost({
+      activities: [existing],
+      assets: [{ id: 'asset-other', symbol: 'SYNA2', exchangeMic: 'XNAS' }],
+    });
+
+    const result = await runImport(
+      host.api,
+      'acct-1',
+      [synaBuy()],
+      ['fp-buy-1'],
+      [2],
+      async () => ({
+        symbol: 'SYNA2',
+        exchangeMic: 'XNAS',
+        quoteCcy: 'USD',
+        instrumentType: 'EQUITY',
+      }),
+    );
+
+    expect(result.created).toBe(1);
+  });
+
+  it('a voided seeded activity still suppresses its fingerprint', () => {
+    const fp = 'voided-fingerprint';
+    const voided = seededActivity('acct-1', fp, { status: 'VOID' as never });
+    const index = buildDuplicateIndex([voided]);
+    expect(index.importedFingerprints.has(fp)).toBe(true);
+  });
+
+  it('re-imports a same-symbol sibling without conflicting with its inferred source ticker', async () => {
+    const seed = seededActivity('acct-1', 'sibling-seed-fp', {
+      id: 'sibling-seed',
+      metadata: {
+        metadataVersion: 1,
+        importerId: 'revolut-importer',
+        importerVersion: '0.6.1',
+        sourceSchemaVersion: 'revolut-investment-csv:v1',
+        sourceType: 'revolut-investment-csv',
+        sourceFingerprint: 'sibling-seed-fp',
+        sourceRowNumber: 2,
+        sourceTicker: 'SYNA',
+      },
+      activityType: 'BUY',
+      date: new Date('2024-03-10T14:02:00Z'),
+      quantity: '5',
+      unitPrice: '20',
+      amount: '100',
+      currency: 'USD',
+      assetSymbol: 'SYNNEW',
+      exchangeMic: 'XNAS',
+      assetId: 'asset-new',
+    });
+    const sibling = seededActivity('acct-1', 'sibling-content-fp', {
+      id: 'sibling-content',
+      metadata: undefined,
+      activityType: 'BUY',
+      date: new Date('2024-03-12T14:02:00Z'),
+      quantity: '1',
+      unitPrice: '41.37',
+      amount: '41.37',
+      currency: 'USD',
+      assetSymbol: 'SYNB',
+      exchangeMic: 'XNAS',
+      assetId: 'asset-new',
+    });
+    const host = createFakeHost({
+      activities: [seed, sibling],
+      assets: [{ id: 'asset-synb', symbol: 'SYNB', exchangeMic: 'XNAS' }],
+    });
+
+    const result = await runImport(
+      host.api,
+      'acct-1',
+      [
+        buyDraft({
+          date: '2024-03-12T14:02:00Z',
+          ticker: 'SYNB',
+          quantity: '1',
+          unitPrice: { currency: 'USD', amount: '41.37' },
+          totalAmount: { currency: 'USD', amount: '41.37' },
+        }),
+      ],
+      ['fp-buy-1'],
+      [2],
+      async () => ({
+        symbol: 'SYNB',
+        exchangeMic: 'XNAS',
+        quoteCcy: 'USD',
+        instrumentType: 'EQUITY',
+      }),
+    );
+
+    expect(result.created).toBe(0);
+    expect(result.alreadyInAccount).toBe(1);
+  });
+
+  it('a voided account activity suppresses content matching instead of resurrecting', async () => {
+    const voided = seededActivity('acct-1', 'void-content-fp', {
+      id: 'void-content',
+      metadata: undefined,
+      status: 'VOID' as never,
+      activityType: 'BUY',
+      date: new Date('2024-03-11T14:02:00Z'),
+      quantity: '3',
+      unitPrice: '41.37',
+      amount: '124.10',
+      currency: 'USD',
+      assetSymbol: 'SYNNEW',
+      exchangeMic: 'XNAS',
+      assetId: 'asset-new',
+    });
+    const host = createFakeHost({
+      activities: [voided],
+      assets: [{ id: 'asset-new', symbol: 'SYNNEW', exchangeMic: 'XNAS' }],
+    });
+
+    const result = await runImport(host.api, 'acct-1', [synaBuy()], ['fp-buy-1'], [2], resolveNew);
+
+    expect(result.created).toBe(0);
+    expect(result.alreadyInAccount).toBe(1);
+    expect(host.importCalls).toHaveLength(0);
   });
 });

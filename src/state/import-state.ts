@@ -23,7 +23,7 @@
  */
 import type { Account, SymbolSearchResult } from '@wealthfolio/addon-sdk';
 
-import type { ActivityDraft } from '../domain/activity-draft';
+import { isAssetBackedActivityType, type ActivityDraft } from '../domain/activity-draft';
 import type { BatchResult, RowOutcome } from '../domain/import-outcome';
 import type { RevolutSourceRow } from '../domain/revolut-row';
 import type { RowOverride, RowOverrides } from '../domain/row-override';
@@ -31,6 +31,7 @@ import type { ReconciliationReport } from '../domain/reconciliation';
 import type { CanonicalIdentity } from '../wealthfolio/symbol-mappings';
 import {
   matchExistingActivities,
+  matchableFromDraft,
   type ExistingActivityLike,
   type ExistingMatch,
   type ExistingMatchReport,
@@ -256,6 +257,9 @@ export function reducer(state: ImportState, action: Action): ImportState {
         sourceRows: action.rows,
         overrides: {},
         overridesVersion: 0,
+        // Initialize ticker entries with the batch here so remounting the
+        // mapping step on back-navigation cannot wipe resolved tickers.
+        tickers: buildTickerEntries(action.batch),
         error: null,
       };
 
@@ -676,7 +680,10 @@ export function buildTickerEntries(batch: BatchResult): Record<string, TickerEnt
   for (const outcome of batch.outcomes) {
     if (outcome.kind !== 'imported' || !outcome.draft) continue;
     const draft: ActivityDraft = outcome.draft;
-    if (!draft.ticker) continue;
+    // Only asset-backed rows need a security mapping. A ticker on a cash or
+    // credit row (e.g. a commission refund) is not an instrument.
+    if (!isAssetBackedActivityType(draft.activityType)) continue;
+    if (!draft.ticker.trim()) continue;
     const ticker = draft.ticker;
     const tally = tallies.get(ticker) ?? { trade: new Map<string, number>(), any: draft.currency };
     if (draft.activityType === 'BUY' || draft.activityType === 'SELL') {
@@ -756,17 +763,9 @@ export function computeAccountMatch(state: ImportState): AccountMatch | null {
   if (!state.batch || !state.existingActivities) return null;
   const { drafts, sourceRowNumbers } = buildImportPayload(state.batch);
   const report = matchExistingActivities(
-    drafts.map((d) => ({
-      activityType: d.activityType as Exclude<ActivityDraft['activityType'], 'UNKNOWN'>,
-      date: d.date,
-      quantity: d.quantity ?? '',
-      unitPrice: d.unitPrice?.amount ?? '',
-      amount: d.totalAmount.amount,
-      currency: d.currency,
-      ...(d.ticker
-        ? { assetSymbol: resolvedSecurityFor(state, d.ticker)?.symbol ?? d.ticker }
-        : {}),
-    })),
+    drafts.map((d) =>
+      matchableFromDraft(d, resolvedSecurityFor(state, d.ticker)?.symbol ?? d.ticker),
+    ),
     state.existingActivities,
   );
   const byRowIndex = new Map<number, ExistingMatch>();

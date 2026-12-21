@@ -15,7 +15,7 @@ import type {
   AssetResolutionInput,
 } from '@wealthfolio/addon-sdk';
 
-import type { ActivityDraft } from '../domain/activity-draft';
+import { isAssetBackedActivityType, type ActivityDraft } from '../domain/activity-draft';
 import { occurrenceComment } from '../duplicates/repeat-occurrence';
 import { effectiveUnitPrice } from '../mapping/effective-price';
 import type { ActivityMetadataV1, PreparedDraft } from './types';
@@ -60,7 +60,9 @@ export function buildMetadata(
     sourceType: SOURCE_TYPE,
     sourceFingerprint: fingerprint,
     sourceRowNumber,
-    sourceTicker: draft.ticker || undefined,
+    ...(isAssetBackedActivityType(draft.activityType) && draft.ticker.trim() !== ''
+      ? { sourceTicker: draft.ticker.trim() }
+      : {}),
     resolvedSymbol: resolved?.symbol,
     resolvedMic: resolved?.exchangeMic,
     resolvedProviderId: resolved?.providerId,
@@ -68,12 +70,13 @@ export function buildMetadata(
 }
 
 /**
- * Whether a draft is a cash movement (no instrument asset). Cash movements
- * have no ticker or an empty ticker; trades (BUY/SELL) and dividends carry a
- * ticker.
+ * Whether a draft is a cash movement (no instrument asset). Only asset-backed
+ * activity types (BUY/SELL/DIVIDEND) carry an instrument; cash and credit rows
+ * are always cash, even when the source row has a ticker (e.g. a commission
+ * refund on a position).
  */
 function isCashActivity(draft: ActivityDraft): boolean {
-  return !draft.ticker || draft.ticker.length === 0;
+  return !isAssetBackedActivityType(draft.activityType);
 }
 
 /**

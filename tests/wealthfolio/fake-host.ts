@@ -26,12 +26,22 @@ import { IMPORTER_ID } from '../../src/wealthfolio/types';
 export interface FakeHostOptions {
   /** Accounts returned by `accounts.getAll`. */
   accounts?: Account[];
+  /** When set, `accounts.getAll` throws this error instead of resolving. */
+  accountsError?: Error;
   /** Activities already present on an account (seeded duplicate state). */
   activities?: ActivityDetails[];
   /** Search results returned by `market.searchTicker` for a given query. */
   searchResults?: Record<string, SymbolSearchResult[]>;
-  /** Saved import mapping returned by `getImportMapping`. */
+  /** Custom search implementation (deferred/rejecting tests). */
+  searchTickerHandler?: (query: string) => Promise<SymbolSearchResult[]> | SymbolSearchResult[];
+  /** Saved import mapping returned by `getImportMapping` (legacy single-account). */
   importMapping?: ImportMappingData;
+  /** Per-account saved import mapping documents, keyed by accountId. */
+  importMappings?: Record<string, ImportMappingData>;
+  /** When set, `getImportMapping` throws this error instead of resolving. */
+  getImportMappingError?: Error;
+  /** When set, `saveImportMapping` throws this error instead of resolving. */
+  saveImportMappingError?: Error;
   /** When set, `saveMany` throws this error instead of resolving. */
   saveManyError?: Error;
   /** When set, the supported import endpoint rejects before returning a result. */
@@ -90,8 +100,25 @@ export interface FakeHost {
   storedActivities: ActivityDetails[];
   /** The last mapping passed to `saveImportMapping`. */
   savedMapping: ImportMappingData | undefined;
+  /** Per-account mapping documents currently stored by the fake host. */
+  readonly mappingDocs: Record<string, ImportMappingData>;
   /** Securities currently known to the host. */
   assets: FakeAsset[];
+}
+
+/** A controllable promise for deferred/out-of-order async tests. */
+export function deferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason?: unknown) => void;
+} {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 /** Build a minimal `ActivityDetails` from a created `Activity`. */
@@ -164,6 +191,19 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
   let assetCounter = 1;
   let savedMapping: ImportMappingData | undefined;
   let idCounter = 1000;
+  const mappingDocs: Record<string, ImportMappingData> = {
+    ...(options.importMappings ?? {}),
+  };
+  if (options.importMapping) {
+    mappingDocs[options.importMapping.accountId] = options.importMapping;
+  }
+  const emptyMapping = (accountId: string): ImportMappingData => ({
+    accountId,
+    fieldMappings: {},
+    activityMappings: {},
+    symbolMappings: {},
+    accountMappings: {},
+  });
 
   const activities = {
     getAll: async (accountId?: string): Promise<ActivityDetails[]> => {
@@ -361,21 +401,15 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
       return options.checkImportTransform?.(checked) ?? checked;
     },
     getImportMapping: async (
-      _accountId: string,
+      accountId: string,
       _contextKind?: string,
     ): Promise<ImportMappingData> => {
-      return (
-        savedMapping ??
-        options.importMapping ?? {
-          accountId: _accountId,
-          fieldMappings: {},
-          activityMappings: {},
-          symbolMappings: {},
-          accountMappings: {},
-        }
-      );
+      if (options.getImportMappingError) throw options.getImportMappingError;
+      return mappingDocs[accountId] ?? emptyMapping(accountId);
     },
     saveImportMapping: async (mapping: ImportMappingData): Promise<ImportMappingData> => {
+      if (options.saveImportMappingError) throw options.saveImportMappingError;
+      mappingDocs[mapping.accountId] = mapping;
       savedMapping = mapping;
       return mapping;
     },
@@ -383,6 +417,7 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
 
   const market = {
     searchTicker: async (query: string): Promise<SymbolSearchResult[]> => {
+      if (options.searchTickerHandler) return options.searchTickerHandler(query);
       return options.searchResults?.[query] ?? [];
     },
     syncHistory: async () => {},
@@ -393,7 +428,10 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
 
   const api = {
     accounts: {
-      getAll: async () => accounts,
+      getAll: async () => {
+        if (options.accountsError) throw options.accountsError;
+        return accounts;
+      },
       create: async () => {
         throw new Error('not used');
       },
@@ -427,6 +465,7 @@ export function createFakeHost(options: FakeHostOptions = {}): FakeHost {
     checkImportCalls,
     storedActivities,
     assets,
+    mappingDocs,
     get savedMapping() {
       return savedMapping;
     },

@@ -119,6 +119,7 @@ describe('Revolut listing choice', () => {
       },
     });
     try {
+      fireEvent.click(await screen.findByTestId('mappings-settings-toggle'));
       const forget = await screen.findByTestId('forget-all-mappings');
       await waitFor(() => expect(forget).toBeEnabled());
       fireEvent.click(forget);
@@ -127,8 +128,12 @@ describe('Revolut listing choice', () => {
         expect(Object.keys(host.savedMapping?.symbolMappings ?? {})).toEqual([
           'degiro-importer::IE00SYN00001',
         ]);
-        expect(screen.getByText('No remembered mappings for this account.')).toBeInTheDocument();
+        expect(
+          screen.getAllByText('No remembered mappings for this account.').length,
+        ).toBeGreaterThan(0);
+        expect(screen.getByTestId('mapping-continue')).toBeDisabled();
       });
+      expect(screen.getByTestId('ticker-row-SYNA').textContent).not.toContain('Resolved →');
     } finally {
       restore();
     }

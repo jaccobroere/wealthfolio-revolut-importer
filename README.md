@@ -45,15 +45,30 @@ See the complete [installation guide](docs/INSTALL.md).
 4. Inspect validation, duplicate, rounding, and reconciliation messages.
 5. Import only after the review is complete.
 
-Mappings are scoped to the selected Wealthfolio account. Repeating the same
-import, or importing overlapping date ranges, is protected by stable row
-fingerprints and import checks. Changing the account or a mapping requires a
-new reconciliation acknowledgement. If Wealthfolio rejects a draft, the
-importer shows safe row-level diagnostics without exposing statement data.
-If Wealthfolio no longer recognizes a remembered mapping, the mapping step
-shows its current choices so you can replace or remove the stale mapping; it
-never leaves the import blocked without a recovery action. "Forget remembered
-mappings" clears every mapping this importer saved for the selected account.
+Mappings are scoped to the selected Wealthfolio account. The **Mappings &
+settings** panel is available from the page header on every step, including
+before uploading a file: choose the destination account, review every
+remembered mapping (symbol, exchange MIC, quote currency, instrument type and
+provider symbol), search and replace a mapping, remove one, edit preferred
+exchanges, or forget all mappings for that account. Mappings persist through
+one shared queue and stay in sync with the mapping step for the current
+statement.
+
+Repeating the same import, or importing overlapping date ranges, is protected
+by stable row fingerprints and content checks. If a ticker's saved mapping
+changed to another listing, existing activities are still recognized through
+their shared source ticker (from importer metadata, seeded sibling rows, or
+bounded historical mapping aliases), so a full-history re-import does not
+duplicate them. Ticker-bearing cash/credit rows (for example a commission
+refund) are treated as cash and need no mapping. Changing the account or a
+mapping requires a new reconciliation acknowledgement. If Wealthfolio rejects
+a draft, the importer shows safe row-level diagnostics without exposing
+statement data. If Wealthfolio no longer recognizes a remembered mapping, the
+mapping step shows its current choices so you can replace or remove the stale
+mapping; it never leaves the import blocked without a recovery action.
+"Forget remembered mappings" clears every mapping and alias history this
+importer saved for the selected account while preserving preferred exchanges
+and other importers' data.
 
 ## Supported CSV content
 

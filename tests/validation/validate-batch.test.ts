@@ -47,4 +47,11 @@ describe('validateBatch', () => {
     expect(r.fingerprints.length).toBe(7);
     expect(new Set(r.fingerprints).size).toBe(7);
   });
+
+  it('accepts ticker-bearing credit rows from the synthetic fixture', async () => {
+    const r = await batch('revolut-ticker-credit.csv');
+    expect(r.counts.imported).toBe(2);
+    expect(r.imported.map((d) => d.activityType)).toEqual(['CREDIT', 'CREDIT']);
+    expect(r.imported.every((d) => d.ticker === 'SYNCR')).toBe(true);
+  });
 });

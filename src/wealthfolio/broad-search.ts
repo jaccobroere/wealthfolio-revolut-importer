@@ -22,12 +22,28 @@ export interface BroadSearchInput {
   name?: string;
   /** Currency the statement traded the security in (anchors ticker search). */
   tradedCurrency?: string;
+  /** Optional observer for a query failure (search continues with other queries). */
+  onSearchError?: (error: unknown) => void;
 }
 
 export interface BroadSearchResult {
   results: SymbolSearchResult[];
   /** Name of the instrument the ISIN resolved to, if it resolved. */
   anchorName?: string;
+}
+
+/** Merge search result lists, de-duplicating by `listingKey` (first wins). */
+export function dedupeSearchResults(
+  ...lists: readonly (readonly SymbolSearchResult[])[]
+): SymbolSearchResult[] {
+  const seen = new Map<string, SymbolSearchResult>();
+  for (const list of lists) {
+    for (const result of list) {
+      const key = listingKey(result);
+      if (!seen.has(key)) seen.set(key, result);
+    }
+  }
+  return [...seen.values()];
 }
 
 /** At most this many ticker roots from the ISIN hit are searched. */
@@ -43,14 +59,6 @@ const SUFFIXES_BY_CURRENCY: Record<string, readonly string[]> = {
   CHF: ['.SW'],
 };
 
-async function safeSearch(api: HostAPI, query: string): Promise<SymbolSearchResult[]> {
-  try {
-    return await searchTicker(api, query);
-  } catch {
-    return [];
-  }
-}
-
 export async function broadSearch(
   api: HostAPI,
   input: BroadSearchInput,
@@ -59,12 +67,20 @@ export async function broadSearch(
   const add = (results: SymbolSearchResult[]) => {
     for (const r of results) if (!merged.has(listingKey(r))) merged.set(listingKey(r), r);
   };
+  const safeSearch = async (query: string): Promise<SymbolSearchResult[]> => {
+    try {
+      return await searchTicker(api, query);
+    } catch (error) {
+      input.onSearchError?.(error);
+      return [];
+    }
+  };
   const searched = new Set<string>();
   const run = async (query: string | undefined) => {
     const q = query?.trim();
     if (!q || searched.has(q.toUpperCase())) return [];
     searched.add(q.toUpperCase());
-    const results = await safeSearch(api, q);
+    const results = await safeSearch(q);
     add(results);
     return results;
   };

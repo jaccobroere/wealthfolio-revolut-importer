@@ -33,12 +33,25 @@ export type { ActivityCreate } from './api';
 export { buildDuplicateIndex, partitionDuplicates } from './duplicate-index';
 export type { DuplicateIndex } from './duplicate-index';
 export {
+  countSavedMappings,
   identityToAsset,
+  inferSourceTickerFromAliases,
+  inferSourceTickerFromMapping,
+  readMappingAliases,
+  readPreferredExchanges,
   readSavedMappings,
   resolveSymbol,
   resultToIdentity,
+  withPreferredExchanges,
   withSavedMapping,
+  withoutAllSavedMappings,
+  withoutSavedMapping,
 } from './symbol-mappings';
 export type { CanonicalIdentity, ResolutionOutcome } from './symbol-mappings';
+export {
+  readActivityMetadata,
+  readOwnedMetadata,
+  readOwnedSourceTicker,
+} from './activity-metadata';
 export { prepareDrafts, runImport, DEFAULT_IMPORT_CHUNK_SIZE } from './import';
 export type { RunImportOptions } from './import';

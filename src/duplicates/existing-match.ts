@@ -23,12 +23,28 @@
  * Asset identity is a tie-breaker, not part of the key: an existing activity
  * linked to the same symbol is preferred; one with no asset at all (left by
  * earlier add-on versions that imported before the security existed) is
- * accepted next; one linked to a different security never matches.
+ * accepted next. A linked activity on a different mapped symbol can still be
+ * the same event when both sides prove they came from the same source ticker
+ * (for example after the user changes a ticker's mapping from an old listing
+ * to a new one). Conflicting source tickers never match, and cash/credit
+ * activities never use this ticker-only cross-symbol match.
+ *
+ * Void policy: a voided activity still suppresses re-import (it is included in
+ * matching and in the metadata fingerprint index), so re-importing a statement
+ * does not resurrect a deliberately voided activity. Voided activities are
+ * never listed as extra copies to delete, because they are already inactive.
  */
 
 import { Decimal } from 'decimal.js';
 
-import type { ActivityType } from '../domain/activity-draft';
+import {
+  isAssetBackedActivityType,
+  type ActivityDraft,
+  type ActivityType,
+} from '../domain/activity-draft';
+
+/** Where an existing activity's source ticker came from. */
+export type SourceTickerSource = 'owned' | 'inferred';
 
 /** Minimal view of an activity already stored on the account. */
 export interface ExistingActivityLike {
@@ -45,6 +61,19 @@ export interface ExistingActivityLike {
   assetId?: string | null;
   assetName?: string | null;
   exchangeMic?: string | null;
+  /** Optional market-data provider id, when known. */
+  providerId?: string | null;
+  /** Owned metadata source ticker, or a sibling/alias inference. */
+  sourceTicker?: string | null;
+  /**
+   * Provenance of `sourceTicker`. Owned metadata (or legacy callers that omit
+   * provenance) is authoritative and can conflict with a different statement
+   * ticker; sibling/alias-inferred tickers are hints and must not block a
+   * same-symbol or unlinked match.
+   */
+  sourceTickerSource?: SourceTickerSource | null;
+  /** Host status, e.g. POSTED or VOID. */
+  status?: string | null;
 }
 
 /** Minimal view of a statement activity to be matched. */
@@ -57,6 +86,8 @@ export interface MatchableActivity {
   currency: string;
   /** Reviewed canonical symbol for instrument activities; undefined for cash. */
   assetSymbol?: string;
+  /** Source ticker for asset-backed activities only. */
+  sourceTicker?: string;
 }
 
 /** How one statement activity relates to the account. */
@@ -83,9 +114,6 @@ export interface ExistingMatchReport {
     extraCopies: number;
   };
 }
-
-/** Activity types whose Wealthfolio representation carries a security. */
-const ASSET_BACKED_TYPES: ReadonlySet<string> = new Set(['BUY', 'SELL', 'DIVIDEND']);
 
 function dec(value: string | null | undefined): Decimal | undefined {
   if (value === null || value === undefined || value.trim() === '') return undefined;
@@ -147,6 +175,50 @@ function normSymbol(symbol: string | null | undefined): string {
   return (symbol ?? '').trim().toUpperCase();
 }
 
+/** Normalize a source ticker for comparison (trim + upper-case). */
+export function normalizeSourceTicker(ticker: string | null | undefined): string {
+  return (ticker ?? '').trim().toUpperCase();
+}
+
+function isAuthoritativeExistingSourceTicker(
+  e: Pick<ExistingActivityLike, 'sourceTickerSource'>,
+): boolean {
+  // Legacy callers/tests that supply `sourceTicker` directly without
+  // provenance are treated as authoritative owned metadata.
+  return e.sourceTickerSource == null || e.sourceTickerSource === 'owned';
+}
+
+function hasConflictingSourceTickers(
+  a: Pick<ExistingActivityLike | MatchableActivity, 'sourceTicker'>,
+  e: Pick<ExistingActivityLike, 'sourceTicker' | 'sourceTickerSource'>,
+): boolean {
+  // A sibling/alias-inferred hint must never hard-block a same-symbol or
+  // unlinked match; it can still enable a positive cross-symbol match when it
+  // equals the statement's source ticker.
+  if (!isAuthoritativeExistingSourceTicker(e)) return false;
+  const left = normalizeSourceTicker(a.sourceTicker);
+  const right = normalizeSourceTicker(e.sourceTicker);
+  return left !== '' && right !== '' && left !== right;
+}
+
+/**
+ * True when both sides prove the same source ticker across different mapped
+ * symbols. Restricted to asset-backed activity types: cash/credit rows are
+ * never ticker-matched.
+ */
+function sameSourceTickerAcrossSymbols(a: MatchableActivity, e: ExistingActivityLike): boolean {
+  if (!isAssetBackedActivityType(a.activityType) || !isAssetBackedActivityType(e.activityType)) {
+    return false;
+  }
+  const left = normalizeSourceTicker(a.sourceTicker);
+  const right = normalizeSourceTicker(e.sourceTicker);
+  return left !== '' && right !== '' && left === right;
+}
+
+function isVoid(e: ExistingActivityLike): boolean {
+  return (e.status ?? '').trim().toUpperCase() === 'VOID';
+}
+
 /** True when a stored activity has no security linked. */
 export function isUnlinked(e: ExistingActivityLike): boolean {
   return normSymbol(e.assetSymbol) === '' && (e.assetId ?? '').trim() === '';
@@ -154,7 +226,32 @@ export function isUnlinked(e: ExistingActivityLike): boolean {
 
 /** True for an asset-backed activity stored without its security. */
 export function isOrphanedAssetActivity(e: ExistingActivityLike): boolean {
-  return ASSET_BACKED_TYPES.has(e.activityType.toUpperCase()) && isUnlinked(e);
+  return isAssetBackedActivityType(e.activityType) && isUnlinked(e);
+}
+
+/**
+ * Build the matcher shape from a draft. Ticker fields are populated only for
+ * asset-backed activity types; a ticker on a cash/credit row (for example a
+ * commission refund) is ignored so the row still matches Wealthfolio's cash
+ * storage.
+ */
+export function matchableFromDraft(draft: ActivityDraft, assetSymbol?: string): MatchableActivity {
+  const base: MatchableActivity = {
+    activityType: draft.activityType as Exclude<ActivityDraft['activityType'], 'UNKNOWN'>,
+    date: draft.date,
+    quantity: draft.quantity ?? '',
+    unitPrice: draft.unitPrice?.amount ?? '',
+    amount: draft.totalAmount.amount,
+    currency: draft.currency,
+  };
+  const ticker = normalizeSourceTicker(draft.ticker);
+  if (!isAssetBackedActivityType(draft.activityType) || ticker === '') return base;
+  const resolved = (assetSymbol ?? '').trim();
+  return {
+    ...base,
+    assetSymbol: resolved !== '' ? resolved : ticker,
+    sourceTicker: ticker,
+  };
 }
 
 /**
@@ -181,7 +278,10 @@ export function matchExistingActivities(
   const keys = activities.map((a) => contentKey(a));
 
   // Pass 1: same security (or both cash). Pass 2: one side has no security.
-  for (const pass of [1, 2] as const) {
+  // Pass 3: asset-backed activities on different mapped symbols that prove the
+  // same non-empty source ticker on both sides. Conflicting source tickers
+  // never match in any pass.
+  for (const pass of [1, 2, 3] as const) {
     activities.forEach((a, i) => {
       if (matches[i]!.kind !== 'new') return;
       const key = keys[i];
@@ -189,14 +289,17 @@ export function matchExistingActivities(
       const wanted = normSymbol(a.assetSymbol);
       const candidate = byKey.get(key)?.find((e) => {
         if (consumed.has(e.id)) return false;
+        if (hasConflictingSourceTickers(a, e)) return false;
         const have = isUnlinked(e) ? '' : normSymbol(e.assetSymbol);
         if (pass === 1) return have === wanted;
-        return (have === '') !== (wanted === '');
+        if (pass === 2) return (have === '') !== (wanted === '');
+        if (have === '' || wanted === '' || have === wanted) return false;
+        return sameSourceTickerAcrossSymbols(a, e);
       });
       if (!candidate) return;
       consumed.add(candidate.id);
       matches[i] =
-        wanted !== '' && isUnlinked(candidate)
+        wanted !== '' && pass !== 3 && isUnlinked(candidate)
           ? { kind: 'existing-unlinked', existingId: candidate.id }
           : { kind: 'existing', existingId: candidate.id };
     });
@@ -204,20 +307,28 @@ export function matchExistingActivities(
 
   // Extra copies: unconsumed entries sharing a key with a matched activity
   // and compatible with its security. A same-value activity on a different
-  // security is a different event, not a copy.
-  const matchedSymbolsByKey = new Map<string, Set<string>>();
+  // security is a different event, not a copy, unless both sides prove the
+  // same source ticker across the mapping change. Voided rows are inactive and
+  // never listed as extra copies.
+  const matchedByKey = new Map<string, MatchableActivity[]>();
   matches.forEach((m, i) => {
     const key = keys[i];
     if (m.kind === 'new' || !key) return;
-    const set = matchedSymbolsByKey.get(key) ?? new Set<string>();
-    set.add(normSymbol(activities[i]!.assetSymbol));
-    matchedSymbolsByKey.set(key, set);
+    const list = matchedByKey.get(key) ?? [];
+    list.push(activities[i]!);
+    matchedByKey.set(key, list);
   });
   const extraCopies: ExistingActivityLike[] = [];
-  for (const [key, symbols] of matchedSymbolsByKey) {
+  for (const [key, matched] of matchedByKey) {
     for (const e of byKey.get(key) ?? []) {
-      if (consumed.has(e.id)) continue;
-      if (isUnlinked(e) || symbols.has(normSymbol(e.assetSymbol))) extraCopies.push(e);
+      if (consumed.has(e.id) || isVoid(e)) continue;
+      const compatible = matched.some((a) => {
+        if (hasConflictingSourceTickers(a, e)) return false;
+        if (isUnlinked(e)) return true;
+        if (normSymbol(e.assetSymbol) === normSymbol(a.assetSymbol)) return true;
+        return sameSourceTickerAcrossSymbols(a, e);
+      });
+      if (compatible) extraCopies.push(e);
     }
   }
 

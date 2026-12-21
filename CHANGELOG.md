@@ -5,6 +5,27 @@ notes live under [`docs/releases/`](docs/releases/).
 
 ## Unreleased
 
+- Fixed: re-importing a full history no longer creates duplicates after a
+  ticker's saved mapping changes to another listing. Existing activities are
+  matched across mapped symbols when they share the same source ticker
+  (from importer metadata, seeded sibling rows, or bounded historical mapping
+  aliases), while conflicting source tickers and cash/credit ticker-only
+  matches are rejected. Voided activities still suppress re-import but are
+  not listed as extra copies.
+- Fixed: ticker-bearing cash and credit rows (such as a `COMMISSION REFUND`
+  with a ticker) are treated as cash: no mapping is required, no asset is
+  resolved, the symbol is empty, and re-imports match as cash rather than as
+  an unlinked asset activity. Asset-backed rows with a missing ticker are
+  blocked with a safe validation reason.
+- Added: an always-available **Mappings & settings** panel, reachable on every
+  step including before upload. It shows and edits every remembered mapping
+  for the selected account (broad search with ranked listings, custom query,
+  individual removal, preferred exchanges, forget-all) and keeps the mapping
+  step in sync. Mappings persist through one shared queue with account-switch
+  guards and request sequencing.
+- Changed: metadata `importerVersion` now records the actual package/manifest
+  version instead of a hardcoded `0.2.0`.
+
 ## 0.6.1 — 2026-09-27
 
 - Fixed: clearing remembered mappings now waits for every in-flight mapping
