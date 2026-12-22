@@ -3,7 +3,7 @@
 Changes that affect users or maintainers are recorded here. Release-specific
 notes live under [`docs/releases/`](docs/releases/).
 
-## Unreleased
+## 0.7.0 — 2026-12-22
 
 - Fixed: re-importing a full history no longer creates duplicates after a
   ticker's saved mapping changes to another listing. Existing activities are
