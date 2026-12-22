@@ -2,7 +2,7 @@ name: wf-revolut-addon-test
 
 services:
   wealthfolio:
-    image: wealthfolio/wealthfolio:3.6.1@sha256:2819715df7057a46a29f30cd3c3e713df3bbe424b3a1bf7f2c92dc1dea1f84a6
+    image: wealthfolio/wealthfolio:3.12.0@sha256:5790528fcd9795b571176cad78bcca09e3fa5875ec20968356586939e154c3cb
     environment:
       # Fixed 32-byte disposable-host key; it protects no production data.
       WF_SECRET_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=

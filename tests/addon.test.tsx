@@ -1,16 +1,18 @@
 /**
- * Revolut addon 3.6.1+ sandbox lifecycle tests.
+ * Revolut addon 3.12+ sandbox lifecycle tests.
  *
  * Proves the documented SDK contract:
- *  1. `enable(ctx)` registers the Wealthfolio 3.6.1 runtime sidebar item and
- *     exactly one route.
+ *  1. `enable(ctx)` registers the Wealthfolio 3.12 runtime sidebar item (kept
+ *     for compatibility with the manifest-declared link) and exactly one route.
  *  2. Multiple `render({ root, location })` calls invoke `createRoot` exactly
  *     once and reuse the same root.
  *  3. `onDisable` unmounts the root exactly once.
  *  4. After disable, a fresh `render` creates a new root (refs were cleared).
- *  5. Static: `src/addon.tsx` uses the 3.6.1 runtime navigation model
- *     (singular `/addon/` route and `sidebar.addItem`) and `createRoot` is
- *     imported from `react-dom/client`.
+ *  5. Static: `src/addon.tsx` uses the 3.12 route namespace (`/addons/`),
+ *     keeps `sidebar.addItem`, and imports `createRoot` from
+ *     `react-dom/client`.
+ *  6. Static: `manifest.json` declares the durable route/sidebar contributions
+ *     for 3.12 and does not declare the legacy baseline `ui` permission.
  *
  * `react-dom/client` is mocked so `createRoot` is a spy returning a fake root.
  * `@wealthfolio/ui` is mocked to avoid pulling the full UI library (which
@@ -78,6 +80,7 @@ function createFakeContext() {
     }),
     // The lifecycle test never calls host APIs; cast a minimal stub to satisfy
     // the AddonContext type without implementing the full HostAPI surface.
+    assets: {} as AddonContext['assets'],
     api: {} as AddonContext['api'],
   };
 
@@ -90,11 +93,11 @@ function makeRoot(): HTMLElement {
   return {} as HTMLElement;
 }
 
-function makeLocation(pathname = '/addon/revolut-importer') {
+function makeLocation(pathname = '/addons/revolut-importer') {
   return { pathname, search: '', hash: '', params: {} };
 }
 
-describe('Revolut addon 3.6.1+ sandbox lifecycle', () => {
+describe('Revolut addon 3.12+ sandbox lifecycle', () => {
   beforeEach(() => {
     fakeRoots.length = 0;
     vi.mocked(createRoot).mockClear();
@@ -109,15 +112,15 @@ describe('Revolut addon 3.6.1+ sandbox lifecycle', () => {
       id: 'revolut-importer',
       label: 'Revolut Import',
       icon: 'files',
-      route: '/addon/revolut-importer',
+      route: '/addons/revolut-importer',
       order: 101,
     });
     expect(routerCalls).toHaveLength(1);
 
     const routeConfig = routerCalls[0]!.config as Record<string, unknown>;
     expect(routeConfig).toMatchObject({
-      id: 'main',
-      path: '/addon/revolut-importer',
+      id: 'revolut-importer',
+      path: '/addons/revolut-importer',
     });
     expect(typeof routeConfig.render).toBe('function');
   });
@@ -214,6 +217,13 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const addonSrc = readFileSync(resolve(repoRoot, 'src/addon.tsx'), 'utf8');
 const manifestSrc = readFileSync(resolve(repoRoot, 'manifest.json'), 'utf8');
 const manifest = JSON.parse(manifestSrc) as {
+  sdkVersion?: string;
+  minWealthfolioVersion?: string;
+  enabled?: boolean;
+  contributes?: {
+    routes?: { id: string; path?: string }[];
+    links?: { sidebar?: Record<string, unknown>[] };
+  };
   permissions?: { category: string; functions: string[] }[];
 };
 
@@ -236,20 +246,35 @@ describe('Revolut addon static contract', () => {
     const literal = addonSrc.match(/ctx\.router\.add\(\s*\{[^}]*\bid:\s*['"]([^'"]+)['"]/s);
     const ref = addonSrc.match(/ctx\.router\.add\(\s*\{[^}]*\bid:\s*([A-Za-z_$][\w$]*)/s);
     const runtimeId = literal ? literal[1] : ref && constMatch ? constMatch[1] : undefined;
-    expect(runtimeId).toBe('main');
+    expect(runtimeId).toBe('revolut-importer');
   });
 
-  it('addon.tsx uses the Wealthfolio 3.6.1 route namespace', () => {
-    expect(addonSrc).toMatch(/['"]\/addon\/revolut-importer['"]/);
+  it('addon.tsx uses the Wealthfolio 3.12 route namespace', () => {
+    expect(addonSrc).toMatch(/['"]\/addons\/revolut-importer['"]/);
   });
 
-  it('addon.tsx registers its sidebar item at runtime', () => {
+  it('addon.tsx keeps its runtime sidebar registration for compatibility', () => {
     expect(addonSrc).toMatch(/sidebar\.addItem\s*\(/);
   });
 
-  it('manifest.json requests sidebar.addItem permission', () => {
-    const ui = manifest.permissions!.find((p) => p.category === 'ui');
-    expect(ui?.functions).toContain('sidebar.addItem');
+  it('manifest.json targets Wealthfolio 3.12 and declares durable contributions', () => {
+    expect(manifest.sdkVersion).toBe('3.12.0');
+    expect(manifest.minWealthfolioVersion).toBe('3.12.0');
+    expect(manifest.enabled).toBe(true);
+    expect(manifest.contributes?.routes).toEqual([{ id: 'revolut-importer' }]);
+    expect(manifest.contributes?.links?.sidebar).toEqual([
+      {
+        id: 'revolut-importer',
+        route: 'revolut-importer',
+        label: 'Revolut Import',
+        icon: 'files',
+        order: 101,
+      },
+    ]);
+  });
+
+  it('manifest.json does not declare the legacy baseline ui permission', () => {
+    expect(manifest.permissions?.some((p) => p.category === 'ui')).toBe(false);
   });
 
   it('addon.tsx registers router.add and onDisable', () => {

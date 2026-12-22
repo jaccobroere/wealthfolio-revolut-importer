@@ -42,7 +42,7 @@ async function openMapping(options: FakeHostOptions) {
   render(
     <ImporterPage
       ctx={createAddonContext(host.api)}
-      location={{ pathname: '/addon/revolut-importer', search: '', hash: '', params: {} }}
+      location={{ pathname: '/addons/revolut-importer', search: '', hash: '', params: {} }}
     />,
   );
   fireEvent.change(await screen.findByLabelText('Revolut CSV file'), {

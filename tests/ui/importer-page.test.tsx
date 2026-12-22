@@ -45,7 +45,7 @@ describe('Revolut importer page', () => {
     render(
       <ImporterPage
         ctx={createAddonContext(host.api)}
-        location={{ pathname: '/addon/revolut-importer', search: '', hash: '', params: {} }}
+        location={{ pathname: '/addons/revolut-importer', search: '', hash: '', params: {} }}
       />,
     );
 
@@ -97,7 +97,7 @@ describe('Revolut importer page', () => {
     render(
       <ImporterPage
         ctx={createAddonContext(host.api)}
-        location={{ pathname: '/addon/revolut-importer', search: '', hash: '', params: {} }}
+        location={{ pathname: '/addons/revolut-importer', search: '', hash: '', params: {} }}
       />,
     );
 

@@ -155,7 +155,7 @@ export async function renderPageToReconcile(hostOptions: FakeHostOptions = {}) {
   const view = render(
     <ImporterPage
       ctx={ctx}
-      location={{ pathname: '/addon/revolut-importer', search: '', hash: '', params: {} }}
+      location={{ pathname: '/addons/revolut-importer', search: '', hash: '', params: {} }}
     />,
   );
 

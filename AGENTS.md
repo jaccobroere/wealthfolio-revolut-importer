@@ -4,8 +4,8 @@ Orientation for coding agents working in this repository.
 
 ## What this is
 
-A Wealthfolio **3.6.1** addon that imports Revolut investment CSV statements.
-Based on the official `@wealthfolio/addon-dev-tools@3.6.1` template.
+A Wealthfolio **3.12.0** addon that imports Revolut investment CSV statements.
+Based on the official `@wealthfolio/addon-dev-tools@3.12.0` template.
 
 ## Toolchain
 

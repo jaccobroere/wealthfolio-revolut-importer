@@ -18,7 +18,7 @@ import {
 import { createFakeHost, deferred, type FakeHostOptions } from '../wealthfolio/fake-host';
 import { readMappingAliases } from '../../src/wealthfolio/symbol-mappings';
 
-const LOCATION = { pathname: '/addon/revolut-importer', search: '', hash: '', params: {} };
+const LOCATION = { pathname: '/addons/revolut-importer', search: '', hash: '', params: {} };
 
 const CASH_ONLY_CSV = `Date,Ticker,Type,Quantity,Price per share,Total Amount,Currency,FX Rate
 2024-01-01T10:00:00.000000Z,,CASH TOP-UP,,,EUR 100.00,EUR,1.0000

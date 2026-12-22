@@ -3,6 +3,21 @@
 Changes that affect users or maintainers are recorded here. Release-specific
 notes live under [`docs/releases/`](docs/releases/).
 
+## 0.8.0 — 2026-12-22
+
+- Changed: modernized the manifest and runtime contract for Wealthfolio 3.12.0.
+  The manifest now targets `sdkVersion`/`minWealthfolioVersion` `3.12.0`, sets
+  `enabled: true`, declares durable `contributes` route and sidebar link for
+  `revolut-importer`, and uses the `/addons/revolut-importer` route namespace.
+  Runtime sidebar and route registration is retained for host compatibility.
+- Changed: removed the legacy baseline `ui` permission while preserving the
+  `accounts`, `activities`, and `market-data` permissions and purposes.
+- Changed: aligned `hostDependencies` and peer dependencies with SDK 3.12.0
+  `HOST_DEPENDENCIES`, updated development dependencies to the 3.12 line, and
+  pinned the disposable integration host to Wealthfolio 3.12.0.
+- Unchanged: CSV parsing, validation, ticker mapping, reconciliation,
+  duplicate protection, and import behavior.
+
 ## 0.7.0 — 2026-12-22
 
 - Fixed: re-importing a full history no longer creates duplicates after a
