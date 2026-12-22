@@ -2,7 +2,7 @@
 
 ## Before you start
 
-- Wealthfolio 3.6.1 or a compatible later release.
+- Wealthfolio 3.12.0 or a compatible later release.
 - A Revolut investment CSV export matching the documented schema.
 - The addon ZIP and matching `SHA256SUMS` from the same GitHub Release.
 

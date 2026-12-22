@@ -1,20 +1,35 @@
 {
   "id": "revolut-importer",
   "name": "Revolut Importer",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Import Revolut investment CSV statements into Wealthfolio with explicit symbol review, duplicate-safe imports, and full row-level reconciliation.",
   "author": "Jacco Broere",
   "main": "dist/addon.js",
-  "sdkVersion": "3.6.1",
-  "minWealthfolioVersion": "3.6.1",
+  "sdkVersion": "3.12.0",
+  "minWealthfolioVersion": "3.12.0",
+  "enabled": true,
+  "contributes": {
+    "routes": [{ "id": "revolut-importer" }],
+    "links": {
+      "sidebar": [
+        {
+          "id": "revolut-importer",
+          "route": "revolut-importer",
+          "label": "Revolut Import",
+          "icon": "files",
+          "order": 101
+        }
+      ]
+    }
+  },
   "homepage": "https://github.com/jaccobroere/wealthfolio-revolut-importer#readme",
   "repository": "https://github.com/jaccobroere/wealthfolio-revolut-importer",
   "license": "MIT",
   "keywords": ["wealthfolio", "revolut", "importer", "addon", "finance"],
   "hostDependencies": {
     "@tanstack/react-query": "^5.90.0",
-    "@wealthfolio/addon-sdk": "^3.6.0",
-    "@wealthfolio/ui": "^3.6.0",
+    "@wealthfolio/addon-sdk": "^3.12.0",
+    "@wealthfolio/ui": "^3.12.0",
     "date-fns": "^4.1.0",
     "lucide-react": "^0.561.0",
     "react": "^19.2.0",
@@ -22,11 +37,6 @@
     "recharts": "^3.7.0"
   },
   "permissions": [
-    {
-      "category": "ui",
-      "functions": ["sidebar.addItem", "router.add", "onDisable"],
-      "purpose": "Register the importer sidebar entry and route, then release addon state on disable"
-    },
     {
       "category": "accounts",
       "functions": ["getAll"],

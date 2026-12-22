@@ -1,6 +1,6 @@
 # Disposable Wealthfolio host
 
-The host smoke test uses a pinned Wealthfolio 3.6.1 image, a loopback-only
+The host smoke test uses a pinned Wealthfolio 3.12.0 image, a loopback-only
 port, and one disposable named volume. It has no production credentials,
 network, or storage.
 

@@ -165,7 +165,7 @@ export async function prepareHost(page: Page): Promise<void> {
 
 /** Upload the synthetic cash fixture and advance it to explicit import confirmation. */
 export async function prepareCashImport(page: Page): Promise<FrameLocator> {
-  await page.goto('/addon/revolut-importer');
+  await page.goto('/addons/revolut-importer');
   const frame = page.frameLocator('iframe');
   // The upload step has a `<div role="button">` (the drop zone) and a
   // hidden `<input type="file">` (both labelled "Revolut CSV file").
@@ -193,7 +193,7 @@ export function getLargeBatchFixturePath(): string {
 
 /** Upload the 250-row large-batch fixture and advance it to explicit import confirmation. */
 export async function prepareLargeBatchImport(page: Page): Promise<FrameLocator> {
-  await page.goto('/addon/revolut-importer');
+  await page.goto('/addons/revolut-importer');
   const frame = page.frameLocator('iframe');
   await frame
     .locator('[data-testid="revolut-csv-drop-zone"] input[type="file"]')
