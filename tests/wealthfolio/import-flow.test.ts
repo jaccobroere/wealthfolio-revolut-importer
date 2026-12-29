@@ -1093,4 +1093,14 @@ describe('Revolut adapter: charges from negative income', () => {
     expect(result.created).toBe(0);
     expect(result.skippedDuplicates).toBe(1);
   });
+  it('does not add the charge again next to the earlier positive import', async () => {
+    const stored = { ...storedAsDividend('fp-neg'), activityType: 'FEE' as const, amount: '51' };
+    const host = createFakeHost({
+      assets: [AAPL],
+      activities: [stored, storedAsDividend('fp-neg')],
+    });
+    const result = await runImport(host.api, 'acct-1', [chargeDraft()], ['fp-neg'], [2]);
+    expect(result.created).toBe(0);
+    expect(result.skippedDuplicates).toBe(1);
+  });
 });

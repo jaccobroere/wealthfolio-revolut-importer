@@ -20,10 +20,10 @@ export interface DuplicateIndex {
   /** Fingerprints of activities this add-on has already imported. */
   importedFingerprints: Set<string>;
   /**
-   * The subset stored as income (`DIVIDEND`/`CREDIT`). Versions before 0.8.1
-   * stored negative rows this way, so these are not a copy of a charge.
+   * The subset not stored as income (`DIVIDEND`/`CREDIT`). Versions before 0.8.1
+   * stored negative rows as income, so only these can be a copy of a charge.
    */
-  incomeFingerprints: Set<string>;
+  nonIncomeFingerprints: Set<string>;
 }
 
 /**
@@ -35,18 +35,18 @@ export interface DuplicateIndex {
  */
 export function buildDuplicateIndex(activities: ActivityDetails[]): DuplicateIndex {
   const importedFingerprints = new Set<string>();
-  const incomeFingerprints = new Set<string>();
+  const nonIncomeFingerprints = new Set<string>();
   for (const activity of activities) {
     const meta = readOwnedMetadata(activity);
     if (!meta) continue;
     const fp = meta.sourceFingerprint;
     if (typeof fp !== 'string' || fp.length === 0) continue;
     importedFingerprints.add(fp);
-    if (activity.activityType === 'DIVIDEND' || activity.activityType === 'CREDIT') {
-      incomeFingerprints.add(fp);
+    if (activity.activityType !== 'DIVIDEND' && activity.activityType !== 'CREDIT') {
+      nonIncomeFingerprints.add(fp);
     }
   }
-  return { importedFingerprints, incomeFingerprints };
+  return { importedFingerprints, nonIncomeFingerprints };
 }
 
 /**
