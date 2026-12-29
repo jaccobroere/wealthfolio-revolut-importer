@@ -5,11 +5,17 @@ notes live under [`docs/releases/`](docs/releases/).
 
 ## 0.8.1 — 2026-12-29
 
-- Fixed: a negative `Total Amount` on a `SELL - MARKET`, `CASH TOP-UP`,
-  `DIVIDEND`, `COMMISSION REFUND`, or `REWARD` row no longer imports as a
-  positive amount. The row is now invalid, shows the reason in the review step,
-  and blocks the import until it is corrected or ignored. Negative
-  `CASH WITHDRAWAL` and `BUY - MARKET` rows import as before.
+- Fixed: a negative `DIVIDEND`, `COMMISSION REFUND`, or `REWARD` no longer
+  imports as positive income. It is recorded as a cash charge (`FEE`) with a note
+  in the review step and its own total in the reconciliation.
+- Fixed: a negative `SELL - MARKET` or `CASH TOP-UP` no longer imports as a
+  positive amount. It blocks the import until it is corrected or ignored in the
+  review step. Negative `CASH WITHDRAWAL` and `BUY - MARKET` rows import as
+  before.
+- Fixed: values beyond the eighth field of a line are no longer dropped silently,
+  and a misplaced quote no longer hides the lines after it. Malformed lines are
+  listed by their line number, counted as invalid, and can be corrected or
+  ignored in the review step.
 
 ## 0.8.0 — 2026-12-22
 
