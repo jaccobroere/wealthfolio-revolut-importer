@@ -3,6 +3,14 @@
 Changes that affect users or maintainers are recorded here. Release-specific
 notes live under [`docs/releases/`](docs/releases/).
 
+## 0.8.1 — 2026-12-29
+
+- Fixed: a negative `Total Amount` on a `SELL - MARKET`, `CASH TOP-UP`,
+  `DIVIDEND`, `COMMISSION REFUND`, or `REWARD` row no longer imports as a
+  positive amount. The row is now invalid, shows the reason in the review step,
+  and blocks the import until it is corrected or ignored. Negative
+  `CASH WITHDRAWAL` and `BUY - MARKET` rows import as before.
+
 ## 0.8.0 — 2026-12-22
 
 - Changed: modernized the manifest and runtime contract for Wealthfolio 3.12.0.
