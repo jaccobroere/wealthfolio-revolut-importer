@@ -5,6 +5,7 @@ import { isCurrencyCode, type MoneyValue } from '../domain/money-value';
 import { REVOLUT_SCHEMA_VERSION } from '../domain/revolut-row';
 import type { RevolutSourceRow } from '../domain/revolut-row';
 import { mapActivityType } from '../mapping/activity-types';
+import { CASH_INFLOW_ACTIVITY_TYPES } from '../mapping/signs';
 import { parseDate } from '../parser/parse-date';
 import { parseMoney } from '../parser/parse-money';
 
@@ -23,6 +24,10 @@ const TRADE_ACTIVITY_TYPES = new Set<string>(['BUY', 'SELL']);
  * For trades (`BUY`/`SELL`) the quantity and unit price must be present and
  * strictly positive. `Total Amount` and `Currency` and `FX Rate` are required
  * for every row. `Total Amount` is authoritative for the draft amount.
+ *
+ * The draft amount is absolute, so a negative total on a type that adds cash
+ * would import in the wrong direction; it is `invalid` (`total.negative`).
+ * Zero and negative zero have no direction and pass.
  */
 export function validateRow(row: RevolutSourceRow, rowIndex: number): RowOutcome {
   const reasons: string[] = [];
@@ -70,6 +75,12 @@ export function validateRow(row: RevolutSourceRow, rowIndex: number): RowOutcome
       reasons.push(`total.${totalResult.reason}`);
     } else {
       totalValue = totalResult;
+      if (
+        CASH_INFLOW_ACTIVITY_TYPES.has(mapping.activityType) &&
+        new Decimal(totalResult.signed.amount).lessThan(0)
+      ) {
+        reasons.push('total.negative');
+      }
     }
   }
 

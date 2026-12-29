@@ -8,16 +8,17 @@ import { ImporterPage } from '../../src/pages/importer-page';
 import { createFakeHost } from '../wealthfolio/fake-host';
 import {
   DEFAULT_SEARCH_RESULTS,
+  NEGATIVE_CREDIT_CSV,
   UNKNOWN_CSV,
   createAddonContext,
   installFileReaderMock,
 } from './helpers';
 
 /** Drive the wizard to the review step with a statement containing a blocker. */
-async function renderPageToReview() {
+async function renderPageToReview(csv = UNKNOWN_CSV) {
   const host = createFakeHost({ searchResults: DEFAULT_SEARCH_RESULTS });
   const ctx = createAddonContext(host.api);
-  const fileReader = installFileReaderMock(UNKNOWN_CSV);
+  const fileReader = installFileReaderMock(csv);
 
   const view = render(
     <ImporterPage
@@ -28,7 +29,7 @@ async function renderPageToReview() {
 
   const fileInput = await screen.findByLabelText('Revolut CSV file');
   fireEvent.change(fileInput, {
-    target: { files: [new File([UNKNOWN_CSV], 'revolut.csv', { type: 'text/csv' })] },
+    target: { files: [new File([csv], 'revolut.csv', { type: 'text/csv' })] },
   });
 
   await screen.findByTestId('mapping-continue');
@@ -96,6 +97,27 @@ describe('review step — in-place row fixes', () => {
       });
       // Edited rows stay flagged rather than silently passing.
       expect(screen.getByTestId('review-edited-2')).toBeTruthy();
+    } finally {
+      restoreFileReader();
+    }
+  });
+
+  it('blocks a negative credit with a readable reason until the reviewer decides', async () => {
+    const { restoreFileReader } = await renderPageToReview(NEGATIVE_CREDIT_CSV);
+    try {
+      expect((screen.getByTestId('review-continue') as HTMLButtonElement).disabled).toBe(true);
+      // Visible in the table itself, before any row is opened.
+      expect(screen.getByText(/Total Amount is negative, but this type adds cash/)).toBeTruthy();
+
+      fireEvent.click(screen.getByTestId('review-expand-2'));
+      expect(screen.getByTestId('row-preview-2').textContent).toContain(
+        'Total Amount is negative, but this type adds cash',
+      );
+
+      fireEvent.click(screen.getByTestId('row-ignore-2'));
+      await waitFor(() => {
+        expect((screen.getByTestId('review-continue') as HTMLButtonElement).disabled).toBe(false);
+      });
     } finally {
       restoreFileReader();
     }

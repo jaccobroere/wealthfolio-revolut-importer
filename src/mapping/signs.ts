@@ -20,12 +20,13 @@ export function normalizeSignedAmount(
   };
 }
 
-/** Activity types whose direction expresses an outflow of cash. */
-export const OUTFLOW_ACTIVITY_TYPES: ReadonlySet<string> = new Set(['SELL', 'WITHDRAWAL']);
-
-/** Activity types whose direction expresses an inflow of cash or a purchase. */
-export const INFLOW_ACTIVITY_TYPES: ReadonlySet<string> = new Set([
-  'BUY',
+/**
+ * Activity types that add cash to the account. Revolut writes a minus sign on
+ * cash leaving the account, so a negative total contradicts these types. For
+ * the others (`BUY`, `WITHDRAWAL`) a minus sign agrees with the direction.
+ */
+export const CASH_INFLOW_ACTIVITY_TYPES: ReadonlySet<string> = new Set([
+  'SELL',
   'DEPOSIT',
   'DIVIDEND',
   'CREDIT',

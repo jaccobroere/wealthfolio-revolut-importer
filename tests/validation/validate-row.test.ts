@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RevolutSourceRow } from '../../src/domain/revolut-row';
+import { KNOWN_SOURCE_TYPES } from '../../src/mapping/activity-types';
 import { validateRow } from '../../src/validation/validate-row';
 
 function row(partial: Partial<RevolutSourceRow> = {}): RevolutSourceRow {
@@ -145,7 +146,7 @@ describe('validateRow', () => {
     expect(o.reasons).toContain('fx.invalid');
   });
 
-  it('preserves the signed raw amount when the source total is negative', () => {
+  it('preserves the signed raw amount when a BUY total is negative', () => {
     const o = validateRow(row({ totalAmount: 'USD -225.00', pricePerShare: 'USD 150.00' }), 2);
     expect(o.kind).toBe('imported');
     expect(o.draft?.totalAmount.amount).toBe('225');
@@ -184,5 +185,51 @@ describe('validateRow', () => {
     );
     expect(o.kind).toBe('imported');
     expect(o.draft).toMatchObject({ activityType: 'CREDIT', ticker: 'SYNA' });
+  });
+
+  describe('sign of Total Amount per source type', () => {
+    function signedRow(type: string, totalAmount: string): RevolutSourceRow {
+      const isTrade = type.startsWith('BUY') || type.startsWith('SELL');
+      return row({
+        type,
+        totalAmount,
+        ...(isTrade ? {} : { quantity: '', pricePerShare: '' }),
+      });
+    }
+
+    it.each(['SELL - MARKET', 'CASH TOP-UP', 'DIVIDEND', 'COMMISSION REFUND', 'REWARD'])(
+      'blocks a negative %s instead of importing it as an inflow',
+      (type) => {
+        const o = validateRow(signedRow(type, 'USD -225.00'), 2);
+        expect(o.kind).toBe('invalid');
+        expect(o.reasons).toEqual(['total.negative']);
+        expect(o.draft).toBeUndefined();
+      },
+    );
+
+    it.each([
+      ['CASH WITHDRAWAL', 'WITHDRAWAL'],
+      ['BUY - MARKET', 'BUY'],
+    ])('imports a negative %s, whose minus sign matches the outflow', (type, activityType) => {
+      const o = validateRow(signedRow(type, 'USD -225.00'), 2);
+      expect(o.kind).toBe('imported');
+      expect(o.draft?.activityType).toBe(activityType);
+      expect(o.draft?.totalAmount.amount).toBe('225');
+      expect(o.draft?.rawSignedAmount).toBe('-225');
+    });
+
+    it.each(KNOWN_SOURCE_TYPES)('imports a positive %s', (type) => {
+      const o = validateRow(signedRow(type, 'USD 225.00'), 2);
+      expect(o.kind).toBe('imported');
+      expect(o.draft?.totalAmount.amount).toBe('225');
+    });
+
+    it.each(KNOWN_SOURCE_TYPES)('treats zero and negative zero alike for %s', (type) => {
+      for (const totalAmount of ['USD 0.00', 'USD -0.00']) {
+        const o = validateRow(signedRow(type, totalAmount), 2);
+        expect(o.kind).toBe('imported');
+        expect(o.draft?.totalAmount.amount).toBe('0');
+      }
+    });
   });
 });

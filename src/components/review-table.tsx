@@ -18,6 +18,7 @@ import { isAssetBackedActivityType } from '../domain/activity-draft';
 import type { RowOutcome } from '../domain/import-outcome';
 import type { RevolutSourceRow } from '../domain/revolut-row';
 import type { RowOverride, RowOverrides } from '../domain/row-override';
+import { describeReason } from '../validation/describe-reason';
 import { RowEditor } from './row-editor';
 import type { ResolvedSecurity } from '../state/import-state';
 import type { ExistingMatch } from '../duplicates/existing-match';
@@ -150,7 +151,7 @@ export function ReviewTable({
                 {o.draft ? `${o.draft.totalAmount.amount} ${o.draft.currency}` : '—'}
               </TableCell>
               <TableCell className="text-xs">
-                {o.reasons.length > 0 ? o.reasons.join(', ') : '—'}
+                {o.reasons.length > 0 ? o.reasons.map(describeReason).join(', ') : '—'}
               </TableCell>
             </TableRow>,
             isOpen && source ? (

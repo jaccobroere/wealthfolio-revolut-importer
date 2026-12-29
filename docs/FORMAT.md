@@ -36,6 +36,21 @@ three-letter codes. Money values must include a valid currency prefix, and
 quantities, prices, and FX rates must be valid positive decimal values where
 the activity requires them.
 
+### Sign of Total Amount
+
+Revolut puts a minus sign on cash leaving the account, for example
+`USD -20` for a withdrawal. The importer takes the direction from the type and
+checks that the sign does not contradict it:
+
+| Revolut type                                                              | Positive | Negative |
+| ------------------------------------------------------------------------- | -------- | -------- |
+| `CASH WITHDRAWAL`, `BUY - MARKET`                                         | accepted | accepted |
+| `SELL - MARKET`, `CASH TOP-UP`, `DIVIDEND`, `COMMISSION REFUND`, `REWARD` | accepted | invalid  |
+
+A negative row of the second group, such as a reversed dividend, is not
+converted into a reversal. It blocks the import until you correct or ignore it
+in the review step. Zero amounts, including `-0.00`, are accepted for every type.
+
 The importer reports the difference between displayed unit-price arithmetic and
 the source total as a rounding diagnostic. It preserves the source total rather
 than silently replacing it with a recalculated float.

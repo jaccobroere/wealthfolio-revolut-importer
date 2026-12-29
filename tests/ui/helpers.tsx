@@ -33,6 +33,11 @@ export const INVALID_CSV = `Date,Ticker,Type,Quantity,Price per share,Total Amou
 2024-01-01T10:00:00.000000Z,AAPL,BUY - MARKET,0,USD 150.00,USD 300.00,USD,1.0000
 `;
 
+export const NEGATIVE_CREDIT_CSV = `Date,Ticker,Type,Quantity,Price per share,Total Amount,Currency,FX Rate
+2024-01-01T10:00:00.000000Z,,CASH TOP-UP,,,EUR 100.00,EUR,1.0000
+2024-01-02T10:00:00.000000Z,,COMMISSION REFUND,,,EUR -1.50,EUR,1.0000
+`;
+
 export const DEFAULT_SEARCH_RESULTS: Record<string, SymbolSearchResult[]> = {
   AAPL: [
     {

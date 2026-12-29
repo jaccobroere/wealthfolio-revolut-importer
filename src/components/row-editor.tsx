@@ -24,6 +24,7 @@ import {
   type RowOverride,
   type RowPatch,
 } from '../domain/row-override';
+import { describeReason } from '../validation/describe-reason';
 import { validateRow } from '../validation/validate-row';
 
 export interface RowEditorProps {
@@ -49,7 +50,7 @@ export function describeRowOutcome(
   if (outcome.kind === 'unknown') {
     return { tone: 'bad', text: 'Unsupported Type — this row still blocks the import' };
   }
-  return { tone: 'bad', text: `Invalid — ${outcome.reasons.join(', ')}` };
+  return { tone: 'bad', text: `Invalid — ${outcome.reasons.map(describeReason).join(', ')}` };
 }
 
 export function RowEditor({ row, rowIndex, override, onChange }: RowEditorProps) {
