@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeSignedAmount } from '../../src/mapping/signs';
+import { negativeTotalMeaning, normalizeSignedAmount } from '../../src/mapping/signs';
 
 describe('normalizeSignedAmount', () => {
   it('returns absolute value plus signed provenance for a positive input', () => {
@@ -17,5 +17,18 @@ describe('normalizeSignedAmount', () => {
     expect(r.value.amount).toBe('1.5');
     expect(r.signed.amount).toBe('-1.5');
     expect(r.signed.isNegative).toBe(true);
+  });
+});
+
+describe('negativeTotalMeaning', () => {
+  it.each([
+    ['DIVIDEND', 'charge'],
+    ['CREDIT', 'charge'],
+    ['SELL', 'unclear'],
+    ['DEPOSIT', 'unclear'],
+    ['BUY', 'agrees'],
+    ['WITHDRAWAL', 'agrees'],
+  ] as const)('%s → %s', (type, meaning) => {
+    expect(negativeTotalMeaning(type)).toBe(meaning);
   });
 });

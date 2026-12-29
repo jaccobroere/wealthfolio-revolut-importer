@@ -581,7 +581,7 @@ export function blockingReasons(state: ImportState): string[] {
  * - `cash`       — DEPOSIT / WITHDRAWAL.
  * - `trades`     — BUY / SELL.
  * - `dividends`  — DIVIDEND.
- * - `credits`    — CREDIT (FEE_REFUND / BONUS).
+ * - `credits`    — CREDIT (FEE_REFUND / BONUS) and FEE (charges).
  * - `warnings`   — imported rows with a trade-rounding variance (diagnostic).
  *
  * `all` matches everything. Order of precedence: ignored > errors > duplicates
@@ -612,6 +612,7 @@ export function categorize(
     case 'DIVIDEND':
       return 'dividends';
     case 'CREDIT':
+    case 'FEE':
       return 'credits';
     default:
       return 'errors';

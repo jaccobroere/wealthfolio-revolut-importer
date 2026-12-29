@@ -22,6 +22,8 @@ export interface RowOutcome {
   readonly draft?: ActivityDraft;
   /** Machine-readable validation reason codes (empty for `imported`). */
   readonly reasons: readonly string[];
+  /** Codes for notes on an `imported` row the reviewer should see; not blocking. */
+  readonly notes?: readonly string[];
   /** True when the reviewer corrected this row's values during review. */
   readonly edited?: boolean;
 }

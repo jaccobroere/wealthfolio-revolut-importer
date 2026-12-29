@@ -1038,3 +1038,59 @@ describe('Revolut adapter: cross-listing duplicate safety', () => {
     expect(host.importCalls).toHaveLength(0);
   });
 });
+
+describe('Revolut adapter: charges from negative income', () => {
+  /** What validation produces for a negative dividend of 50 USD. */
+  function chargeDraft(): ActivityDraft {
+    const { quantity: _quantity, ...rest } = dividendDraft();
+    return { ...rest, activityType: 'FEE', rawSignedAmount: '-50' };
+  }
+
+  /** The same row as stored by a version before 0.8.1: positive income. */
+  function storedAsDividend(fingerprint: string) {
+    return seededActivity('acct-1', fingerprint, {
+      activityType: 'DIVIDEND',
+      date: new Date('2024-02-15T10:00:00Z'),
+      quantity: null,
+      unitPrice: null,
+      amount: '50',
+      currency: 'USD',
+      assetSymbol: 'AAPL',
+      assetId: AAPL.id,
+    });
+  }
+
+  it('sends a positive FEE without a security and matches it on re-import', async () => {
+    const host = createFakeHost({ assets: [AAPL] });
+    const first = await runImport(host.api, 'acct-1', [chargeDraft()], ['fp-neg'], [2]);
+    expect(first.created).toBe(1);
+    expect(host.importCalls[0]?.[0]).toMatchObject({
+      activityType: 'FEE',
+      amount: '50',
+      symbol: '',
+    });
+    expect(host.importCalls[0]?.[0]?.subtype).toBeUndefined();
+
+    const second = await runImport(host.api, 'acct-1', [chargeDraft()], ['fp-neg'], [2]);
+    expect(second.created).toBe(0);
+    expect(second.alreadyInAccount).toBe(1);
+    expect(host.storedActivities).toHaveLength(1);
+  });
+
+  it('does not take an earlier positive import of the same row for the charge', async () => {
+    const host = createFakeHost({ assets: [AAPL], activities: [storedAsDividend('fp-neg')] });
+    const result = await runImport(host.api, 'acct-1', [chargeDraft()], ['fp-neg'], [2]);
+    expect(result.created).toBe(1);
+    expect(result.skippedDuplicates).toBe(0);
+    // The wrong dividend is left alone; the user has to delete it.
+    expect(host.storedActivities.map((a) => a.activityType)).toEqual(['DIVIDEND', 'FEE']);
+  });
+
+  it('still honors the fingerprint of a charge stored as a charge', async () => {
+    const stored = { ...storedAsDividend('fp-neg'), activityType: 'FEE' as const, amount: '51' };
+    const host = createFakeHost({ assets: [AAPL], activities: [stored] });
+    const result = await runImport(host.api, 'acct-1', [chargeDraft()], ['fp-neg'], [2]);
+    expect(result.created).toBe(0);
+    expect(result.skippedDuplicates).toBe(1);
+  });
+});

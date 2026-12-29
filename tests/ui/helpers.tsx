@@ -38,6 +38,16 @@ export const NEGATIVE_CREDIT_CSV = `Date,Ticker,Type,Quantity,Price per share,To
 2024-01-02T10:00:00.000000Z,,COMMISSION REFUND,,,EUR -1.50,EUR,1.0000
 `;
 
+export const NEGATIVE_TOPUP_CSV = `Date,Ticker,Type,Quantity,Price per share,Total Amount,Currency,FX Rate
+2024-01-01T10:00:00.000000Z,,CASH TOP-UP,,,EUR 100.00,EUR,1.0000
+2024-01-02T10:00:00.000000Z,,CASH TOP-UP,,,EUR -20.00,EUR,1.0000
+`;
+
+export const MALFORMED_LINE_CSV = `Date,Ticker,Type,Quantity,Price per share,Total Amount,Currency,FX Rate
+2024-01-01T10:00:00.000000Z,,CASH TOP-UP,,,EUR 100.00,EUR,1.0000
+2024-01-02T10:00:00.000000Z,,CASH TOP-UP,,,EUR 1,200.00,EUR,1.0000
+`;
+
 export const DEFAULT_SEARCH_RESULTS: Record<string, SymbolSearchResult[]> = {
   AAPL: [
     {

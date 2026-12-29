@@ -147,3 +147,35 @@ describe('validateBatch — reviewer overrides', () => {
     expect(second.outcomes[1].draft?.activityType).toBe('DEPOSIT');
   });
 });
+
+describe('overrides on a malformed line', () => {
+  // The line lacks its last field, the optional ticker, so all values are fine.
+  const rows = rowsOf(`Date,Type,Quantity,Price per share,Total Amount,Currency,FX Rate,Ticker
+2024-01-01T10:00:00.000000Z,CASH TOP-UP,,,EUR 100.00,EUR,1.0000
+`);
+
+  it('blocks until the reviewer corrects, confirms or ignores it', async () => {
+    expect((await validateBatch(rows)).outcomes[0]).toMatchObject({
+      kind: 'invalid',
+      reasons: ['line.missing-fields'],
+    });
+
+    const patch = normalizePatch(rows[0], { totalAmount: rows[0].totalAmount });
+    expect(patch).toEqual({});
+    const confirmed = await validateBatch(rows, { 1: { kind: 'edit', patch: patch! } });
+    expect(confirmed.outcomes[0]).toMatchObject({ kind: 'imported', edited: true });
+
+    const corrected = await validateBatch(rows, {
+      1: { kind: 'edit', patch: { totalAmount: 'EUR 90.00' } },
+    });
+    expect(corrected.outcomes[0].draft?.totalAmount.amount).toBe('90');
+
+    const ignored = await validateBatch(rows, { 1: { kind: 'ignore' } });
+    expect(ignored.counts).toMatchObject({ total: 1, ignored: 1, invalid: 0 });
+  });
+
+  it('still validates the values the reviewer confirmed', async () => {
+    const r = await validateBatch(rows, { 1: { kind: 'edit', patch: { fxRate: '' } } });
+    expect(r.outcomes[0].reasons).toEqual(['fx.invalid']);
+  });
+});

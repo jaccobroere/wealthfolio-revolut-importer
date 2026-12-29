@@ -1,4 +1,5 @@
 import { Decimal } from 'decimal.js';
+import type { ActivityType } from '../domain/activity-draft';
 import type { MoneyValue, SignedMoney } from '../domain/money-value';
 
 /**
@@ -21,13 +22,25 @@ export function normalizeSignedAmount(
 }
 
 /**
- * Activity types that add cash to the account. Revolut writes a minus sign on
- * cash leaving the account, so a negative total contradicts these types. For
- * the others (`BUY`, `WITHDRAWAL`) a minus sign agrees with the direction.
+ * Revolut writes a minus sign on cash leaving the account. What a negative
+ * total means depends on the activity type:
+ *
+ * - `charge`  — income taken back (dividend, refund, reward). Wealthfolio stores
+ *               amounts as absolute values, so it is booked as a `FEE`.
+ * - `unclear` — a sale or top-up that removes cash; the reviewer decides.
+ * - `agrees`  — a purchase or withdrawal, which removes cash anyway.
  */
-export const CASH_INFLOW_ACTIVITY_TYPES: ReadonlySet<string> = new Set([
-  'SELL',
-  'DEPOSIT',
-  'DIVIDEND',
-  'CREDIT',
-]);
+export type NegativeTotalMeaning = 'charge' | 'unclear' | 'agrees';
+
+export function negativeTotalMeaning(activityType: ActivityType): NegativeTotalMeaning {
+  switch (activityType) {
+    case 'DIVIDEND':
+    case 'CREDIT':
+      return 'charge';
+    case 'SELL':
+    case 'DEPOSIT':
+      return 'unclear';
+    default:
+      return 'agrees';
+  }
+}

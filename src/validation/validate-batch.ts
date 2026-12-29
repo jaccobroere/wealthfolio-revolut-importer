@@ -30,7 +30,10 @@ export async function validateBatch(
   for (const [i, row] of rows.entries()) {
     const rowIndex = i + 1;
     const override = overrides[rowIndex];
-    if (override?.kind === 'edit' && changedFields(row, override.patch).length > 0) {
+    if (
+      override?.kind === 'edit' &&
+      (row.lineIssue || changedFields(row, override.patch).length > 0)
+    ) {
       editedRowIndices.add(rowIndex);
       effectiveRows.push(applyRowPatch(row, override.patch));
     } else {

@@ -55,7 +55,8 @@ describe('golden: revolut-all-supported-types fixture', () => {
       rep.positions.reduce((s, p) => s + p.buyCount + p.sellCount, 0) +
       rep.cashByCurrency.reduce((s, c) => s + c.depositCount + c.withdrawalCount, 0) +
       rep.creditsByCurrency.reduce((s, c) => s + c.count, 0) +
-      rep.dividendsByCurrency.reduce((s, d) => s + d.count, 0);
+      rep.dividendsByCurrency.reduce((s, d) => s + d.count, 0) +
+      rep.chargesByCurrency.reduce((s, c) => s + c.count, 0);
     expect(accountedSum).toBe(rep.accountedRows);
   });
 
@@ -91,5 +92,35 @@ describe('golden: masked E2E portfolio fixture', () => {
       expect.arrayContaining(['BUY', 'SELL', 'DIVIDEND', 'DEPOSIT', 'WITHDRAWAL', 'CREDIT']),
     );
     expect(reconcile(validated.outcomes)).toMatchObject({ accountedRows: 8, totalRows: 8 });
+  });
+});
+
+describe('golden: negative income fixture', () => {
+  it('accounts for every negative dividend, refund and reward as a charge', async () => {
+    const validated = await validateBatch(
+      parseRevolutCsv(fixture('revolut-negative-income.csv')).rows,
+    );
+    expect(validated.counts).toMatchObject({ total: 4, imported: 4, invalid: 0 });
+    const report = reconcile(validated.outcomes);
+    expect(report.accountedRows).toBe(4);
+    expect(report.chargesByCurrency).toEqual([{ currency: 'EUR', count: 3, total: '8.5' }]);
+    expect(report.dividendsByCurrency).toEqual([]);
+    expect(report.creditsByCurrency).toEqual([]);
+  });
+});
+
+describe('golden: malformed lines fixture', () => {
+  it('keeps every line as a counted row and blocks the malformed ones', async () => {
+    const parsed = parseRevolutCsv(fixture('revolut-malformed-lines.csv'));
+    const validated = await validateBatch(parsed.rows);
+    expect(validated.counts).toMatchObject({ total: 6, imported: 3, invalid: 3 });
+    expect(validated.outcomes.map((o) => o.reasons)).toEqual([
+      [],
+      ['line.missing-fields'],
+      ['line.extra-fields'],
+      ['line.quotes'],
+      [],
+      [],
+    ]);
   });
 });

@@ -112,13 +112,15 @@ console.log(`reconciliation.tickers=${report.positions.length}`);
 console.log(`reconciliation.cashCurrencies=${report.cashByCurrency.length}`);
 console.log(`reconciliation.creditCurrencies=${report.creditsByCurrency.length}`);
 console.log(`reconciliation.dividendCurrencies=${report.dividendsByCurrency.length}`);
+console.log(`reconciliation.chargeCurrencies=${report.chargesByCurrency.length}`);
 console.log(`reconciliation.tradeRoundingDiagnostics=${report.tradeRoundingVariances.length}`);
 
 const accountedSum =
   report.positions.reduce((s, p) => s + p.buyCount + p.sellCount, 0) +
   report.cashByCurrency.reduce((s, c) => s + c.depositCount + c.withdrawalCount, 0) +
   report.creditsByCurrency.reduce((s, c) => s + c.count, 0) +
-  report.dividendsByCurrency.reduce((s, d) => s + d.count, 0);
+  report.dividendsByCurrency.reduce((s, d) => s + d.count, 0) +
+  report.chargesByCurrency.reduce((s, c) => s + c.count, 0);
 console.log(`invariant.accountedRowsMatch=${accountedSum === report.accountedRows}`);
 console.log(`invariant.allRowsAccounted=${report.totalRows === report.accountedRows}`);
 

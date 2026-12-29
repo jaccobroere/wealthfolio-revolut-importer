@@ -14,7 +14,7 @@ import { useState } from 'react';
 import { Button, Input } from '@wealthfolio/ui';
 import { Ban, Check, Pencil, RotateCcw, X } from 'lucide-react';
 
-import type { RevolutSourceRow } from '../domain/revolut-row';
+import { HEADER_COUNT, sourceRowLabel, type RevolutSourceRow } from '../domain/revolut-row';
 import {
   EDITABLE_FIELDS,
   EDITABLE_FIELD_LABELS,
@@ -45,7 +45,8 @@ export function describeRowOutcome(
 ): { tone: 'ok' | 'bad'; text: string } {
   const outcome = validateRow(row, rowIndex);
   if (outcome.kind === 'imported' && outcome.draft) {
-    return { tone: 'ok', text: `Valid — imports as ${outcome.draft.activityType}` };
+    const notes = (outcome.notes ?? []).map((note) => `. ${describeReason(note)}`).join('');
+    return { tone: 'ok', text: `Valid — imports as ${outcome.draft.activityType}${notes}` };
   }
   if (outcome.kind === 'unknown') {
     return { tone: 'bad', text: 'Unsupported Type — this row still blocks the import' };
@@ -56,9 +57,12 @@ export function describeRowOutcome(
 export function RowEditor({ row, rowIndex, override, onChange }: RowEditorProps) {
   const [draft, setDraft] = useState<RowPatch | null>(null);
 
+  const label = sourceRowLabel(row, rowIndex);
   const editing = draft !== null;
   const patch = override?.kind === 'edit' ? override.patch : {};
-  const effectiveRow = applyRowPatch(row, editing ? draft : patch);
+  // Opening the editor or applying it confirms the values of a malformed line.
+  const effectiveRow =
+    editing || override?.kind === 'edit' ? applyRowPatch(row, editing ? draft : patch) : row;
   const preview = describeRowOutcome(effectiveRow, rowIndex);
 
   function startEditing(): void {
@@ -78,7 +82,7 @@ export function RowEditor({ row, rowIndex, override, onChange }: RowEditorProps)
     return (
       <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/40 p-3">
         <div className="text-sm">
-          <span className="font-medium">Row {rowIndex} is excluded from this import.</span>
+          <span className="font-medium">{label} is excluded from this import.</span>
           <span className="ml-1 text-muted-foreground">
             It stays counted as an ignored row so every source row is still accounted for.
           </span>
@@ -99,7 +103,7 @@ export function RowEditor({ row, rowIndex, override, onChange }: RowEditorProps)
   return (
     <div className="space-y-3 rounded-md border border-border bg-muted/30 p-3">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-        <span className="font-mono text-xs text-muted-foreground">Row {rowIndex}</span>
+        <span className="font-mono text-xs text-muted-foreground">{label}</span>
         <span className="font-medium">{effectiveRow.type || '(no type)'}</span>
         <span className="font-mono text-xs text-muted-foreground">
           {effectiveRow.date}
@@ -107,6 +111,22 @@ export function RowEditor({ row, rowIndex, override, onChange }: RowEditorProps)
           {effectiveRow.totalAmount ? ` · ${effectiveRow.totalAmount}` : ''}
         </span>
       </div>
+
+      {row.lineIssue ? (
+        <div className="space-y-1 text-xs">
+          <p className="text-muted-foreground">
+            This line has {row.lineIssue.fieldCount} fields; {HEADER_COUNT} are expected. Correct
+            its values here, or ignore it if it holds no transaction. You do not need to edit your
+            file. The line as exported:
+          </p>
+          <pre
+            className="max-h-24 overflow-auto whitespace-pre-wrap break-all rounded border border-border bg-background p-2 font-mono"
+            data-testid={`malformed-text-${row.lineIssue.lineNumber}`}
+          >
+            {row.lineIssue.text}
+          </pre>
+        </div>
+      ) : null}
 
       <p
         className={`text-xs ${preview.tone === 'ok' ? 'text-success' : 'text-destructive'}`}
@@ -178,7 +198,9 @@ export function RowEditor({ row, rowIndex, override, onChange }: RowEditorProps)
                 Revert to original
               </Button>
               <span className="text-xs text-amber-600">
-                Edited: {Object.keys(override.patch).map(labelOf).join(', ')}
+                {Object.keys(override.patch).length > 0
+                  ? `Edited: ${Object.keys(override.patch).map(labelOf).join(', ')}`
+                  : 'Accepted as shown'}
               </span>
             </>
           ) : null}

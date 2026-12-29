@@ -1,5 +1,6 @@
 import { Decimal } from 'decimal.js';
 import type {
+  ChargeEntry,
   CashMovement,
   CreditEntry,
   DividendEntry,
@@ -38,6 +39,7 @@ interface CreditAccum {
  * - bought / sold / net quantity per source ticker (trades only);
  * - deposit / withdrawal cash movement per currency;
  * - credits (`CREDIT`) and dividends (`DIVIDEND`) totals per currency;
+ * - charges (`FEE`) totals per currency;
  * - diagnostic `|quantity x displayed price - Total Amount|` variances that
  *   strictly exceed `0.01` (Revolut rounds displayed unit prices).
  *
@@ -49,6 +51,7 @@ export function reconcile(outcomes: readonly RowOutcome[]): ReconciliationReport
   const cash = new Map<string, CashAccum>();
   const credits = new Map<string, CreditAccum>();
   const dividends = new Map<string, { count: number; total: Decimal }>();
+  const charges = new Map<string, { count: number; total: Decimal }>();
   const variances: TradeRoundingVariance[] = [];
 
   let accounted = 0;
@@ -144,6 +147,16 @@ export function reconcile(outcomes: readonly RowOutcome[]): ReconciliationReport
         dividends.set(draft.currency, acc);
         break;
       }
+      case 'FEE': {
+        const acc = charges.get(draft.currency) ?? {
+          count: 0,
+          total: ZERO,
+        };
+        acc.count++;
+        acc.total = acc.total.plus(new Decimal(draft.totalAmount.amount));
+        charges.set(draft.currency, acc);
+        break;
+      }
       default:
         break;
     }
@@ -192,6 +205,14 @@ export function reconcile(outcomes: readonly RowOutcome[]): ReconciliationReport
     }))
     .sort((a, b) => (a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : 0));
 
+  const chargeList: ChargeEntry[] = [...charges.entries()]
+    .map(([currency, acc]) => ({
+      currency,
+      count: acc.count,
+      total: acc.total.toString(),
+    }))
+    .sort((a, b) => (a.currency < b.currency ? -1 : a.currency > b.currency ? 1 : 0));
+
   variances.sort((a, b) => a.rowIndex - b.rowIndex);
 
   return {
@@ -201,6 +222,7 @@ export function reconcile(outcomes: readonly RowOutcome[]): ReconciliationReport
     cashByCurrency: cashList,
     creditsByCurrency: creditList,
     dividendsByCurrency: dividendList,
+    chargesByCurrency: chargeList,
     tradeRoundingVariances: variances,
   };
 }

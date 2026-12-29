@@ -5,7 +5,7 @@ import { isCurrencyCode, type MoneyValue } from '../domain/money-value';
 import { REVOLUT_SCHEMA_VERSION } from '../domain/revolut-row';
 import type { RevolutSourceRow } from '../domain/revolut-row';
 import { mapActivityType } from '../mapping/activity-types';
-import { CASH_INFLOW_ACTIVITY_TYPES } from '../mapping/signs';
+import { negativeTotalMeaning } from '../mapping/signs';
 import { parseDate } from '../parser/parse-date';
 import { parseMoney } from '../parser/parse-money';
 
@@ -18,6 +18,7 @@ const TRADE_ACTIVITY_TYPES = new Set<string>(['BUY', 'SELL']);
  *
  * Dispositions:
  * - Unknown source type → `unknown` outcome (`type.unknown`).
+ * - Malformed line → `invalid` outcome with only the line's reason code.
  * - Known type with any malformed value → `invalid` outcome with reason codes.
  * - Otherwise → `imported` with a fully decimal-safe {@link ActivityDraft}.
  *
@@ -25,11 +26,23 @@ const TRADE_ACTIVITY_TYPES = new Set<string>(['BUY', 'SELL']);
  * strictly positive. `Total Amount` and `Currency` and `FX Rate` are required
  * for every row. `Total Amount` is authoritative for the draft amount.
  *
- * The draft amount is absolute, so a negative total on a type that adds cash
- * would import in the wrong direction; it is `invalid` (`total.negative`).
- * Zero and negative zero have no direction and pass.
+ * The draft amount is absolute, so a negative total needs an activity type that
+ * removes cash (see `negativeTotalMeaning`): a negative dividend, refund or
+ * reward becomes a `FEE` with a note, a negative sale or top-up is `invalid`.
+ * Zero and negative zero have no direction and keep their type.
  */
 export function validateRow(row: RevolutSourceRow, rowIndex: number): RowOutcome {
+  // Values on a malformed line may sit in the wrong columns, so none of them
+  // is trusted, not even when they happen to validate.
+  if (row.lineIssue) {
+    return {
+      rowIndex,
+      kind: 'invalid',
+      sourceType: mapActivityType(row.type) ? row.type : 'Unreadable line',
+      reasons: [row.lineIssue.code],
+    };
+  }
+
   const reasons: string[] = [];
 
   // --- Date (full ISO timestamp, no coercion) ---------------------------
@@ -49,11 +62,6 @@ export function validateRow(row: RevolutSourceRow, rowIndex: number): RowOutcome
     };
   }
 
-  // --- Ticker (required for asset-backed types only) --------------------
-  if (isAssetBackedActivityType(mapping.activityType) && row.ticker.trim() === '') {
-    reasons.push('ticker.missing');
-  }
-
   // --- Currency column --------------------------------------------------
   const currency = row.currency.trim();
   if (!isCurrencyCode(currency)) {
@@ -68,6 +76,7 @@ export function validateRow(row: RevolutSourceRow, rowIndex: number): RowOutcome
 
   // --- Total Amount (authoritative, required for every row) -------------
   let totalValue = null;
+  let isCharge = false;
   {
     const currencyForCheck = isCurrencyCode(currency) ? currency : undefined;
     const totalResult = parseMoney(row.totalAmount, currencyForCheck);
@@ -75,13 +84,18 @@ export function validateRow(row: RevolutSourceRow, rowIndex: number): RowOutcome
       reasons.push(`total.${totalResult.reason}`);
     } else {
       totalValue = totalResult;
-      if (
-        CASH_INFLOW_ACTIVITY_TYPES.has(mapping.activityType) &&
-        new Decimal(totalResult.signed.amount).lessThan(0)
-      ) {
-        reasons.push('total.negative');
+      if (new Decimal(totalResult.signed.amount).lessThan(0)) {
+        const meaning = negativeTotalMeaning(mapping.activityType);
+        if (meaning === 'unclear') reasons.push('total.negative');
+        isCharge = meaning === 'charge';
       }
     }
+  }
+  const activityType = isCharge ? 'FEE' : mapping.activityType;
+
+  // --- Ticker (required for asset-backed types only) --------------------
+  if (isAssetBackedActivityType(activityType) && row.ticker.trim() === '') {
+    reasons.push('ticker.missing');
   }
 
   // --- Trade-specific: quantity + unit price ----------------------------
@@ -124,8 +138,8 @@ export function validateRow(row: RevolutSourceRow, rowIndex: number): RowOutcome
     schemaVersion: REVOLUT_SCHEMA_VERSION,
     date: dateResult.iso,
     sourceType: row.type,
-    activityType: mapping.activityType,
-    ...(mapping.subtype !== undefined ? { subtype: mapping.subtype } : {}),
+    activityType,
+    ...(mapping.subtype !== undefined && !isCharge ? { subtype: mapping.subtype } : {}),
     ticker: row.ticker.trim(),
     ...(quantityCanonical !== undefined ? { quantity: quantityCanonical } : {}),
     ...(unitPrice !== undefined ? { unitPrice } : {}),
@@ -135,5 +149,12 @@ export function validateRow(row: RevolutSourceRow, rowIndex: number): RowOutcome
     rawSignedAmount: totalValue.signed.amount,
   };
 
-  return { rowIndex, kind: 'imported', draft, sourceType: row.type, reasons: [] };
+  return {
+    rowIndex,
+    kind: 'imported',
+    draft,
+    sourceType: row.type,
+    reasons: [],
+    ...(isCharge ? { notes: ['charge.negative-total'] } : {}),
+  };
 }

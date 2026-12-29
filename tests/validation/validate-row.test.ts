@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RevolutSourceRow } from '../../src/domain/revolut-row';
-import { KNOWN_SOURCE_TYPES } from '../../src/mapping/activity-types';
+import { KNOWN_SOURCE_TYPES, mapActivityType } from '../../src/mapping/activity-types';
 import { validateRow } from '../../src/validation/validate-row';
 
 function row(partial: Partial<RevolutSourceRow> = {}): RevolutSourceRow {
@@ -197,7 +197,30 @@ describe('validateRow', () => {
       });
     }
 
-    it.each(['SELL - MARKET', 'CASH TOP-UP', 'DIVIDEND', 'COMMISSION REFUND', 'REWARD'])(
+    it.each(['DIVIDEND', 'COMMISSION REFUND', 'REWARD'])(
+      'imports a negative %s as a charge with a note',
+      (type) => {
+        const o = validateRow(signedRow(type, 'USD -225.00'), 2);
+        expect(o.kind).toBe('imported');
+        expect(o.reasons).toEqual([]);
+        expect(o.notes).toEqual(['charge.negative-total']);
+        expect(o.sourceType).toBe(type);
+        expect(o.draft).toMatchObject({
+          activityType: 'FEE',
+          totalAmount: { currency: 'USD', amount: '225' },
+          rawSignedAmount: '-225',
+        });
+        expect(o.draft).not.toHaveProperty('subtype');
+      },
+    );
+
+    it('needs no ticker for a negative dividend, because a charge has no security', () => {
+      const o = validateRow({ ...signedRow('DIVIDEND', 'USD -225.00'), ticker: '' }, 2);
+      expect(o.kind).toBe('imported');
+      expect(o.draft?.activityType).toBe('FEE');
+    });
+
+    it.each(['SELL - MARKET', 'CASH TOP-UP'])(
       'blocks a negative %s instead of importing it as an inflow',
       (type) => {
         const o = validateRow(signedRow(type, 'USD -225.00'), 2);
@@ -222,6 +245,8 @@ describe('validateRow', () => {
       const o = validateRow(signedRow(type, 'USD 225.00'), 2);
       expect(o.kind).toBe('imported');
       expect(o.draft?.totalAmount.amount).toBe('225');
+      expect(o.draft?.activityType).not.toBe('FEE');
+      expect(o.notes).toBeUndefined();
     });
 
     it.each(KNOWN_SOURCE_TYPES)('treats zero and negative zero alike for %s', (type) => {
@@ -229,6 +254,7 @@ describe('validateRow', () => {
         const o = validateRow(signedRow(type, totalAmount), 2);
         expect(o.kind).toBe('imported');
         expect(o.draft?.totalAmount.amount).toBe('0');
+        expect(o.draft?.activityType).toBe(mapActivityType(type)?.activityType);
       }
     });
   });

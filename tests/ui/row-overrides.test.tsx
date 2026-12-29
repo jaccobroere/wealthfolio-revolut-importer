@@ -8,7 +8,9 @@ import { ImporterPage } from '../../src/pages/importer-page';
 import { createFakeHost } from '../wealthfolio/fake-host';
 import {
   DEFAULT_SEARCH_RESULTS,
+  MALFORMED_LINE_CSV,
   NEGATIVE_CREDIT_CSV,
+  NEGATIVE_TOPUP_CSV,
   UNKNOWN_CSV,
   createAddonContext,
   installFileReaderMock,
@@ -102,22 +104,82 @@ describe('review step — in-place row fixes', () => {
     }
   });
 
-  it('blocks a negative credit with a readable reason until the reviewer decides', async () => {
+  it('shows that a negative refund is recorded as a charge, without blocking', async () => {
     const { restoreFileReader } = await renderPageToReview(NEGATIVE_CREDIT_CSV);
     try {
-      expect((screen.getByTestId('review-continue') as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByTestId('review-continue') as HTMLButtonElement).disabled).toBe(false);
       // Visible in the table itself, before any row is opened.
-      expect(screen.getByText(/Total Amount is negative, but this type adds cash/)).toBeTruthy();
+      expect(screen.getByText('Recorded as a charge because the amount is negative')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Credits & charges (1)' })).toBeTruthy();
 
       fireEvent.click(screen.getByTestId('review-expand-2'));
-      expect(screen.getByTestId('row-preview-2').textContent).toContain(
-        'Total Amount is negative, but this type adds cash',
+      expect(screen.getByTestId('row-preview-2').textContent).toBe(
+        'Valid — imports as FEE. Recorded as a charge because the amount is negative',
       );
+
+      fireEvent.click(screen.getByTestId('review-continue'));
+      expect(await screen.findByText('Charges per currency')).toBeTruthy();
+    } finally {
+      restoreFileReader();
+    }
+  });
+
+  it('resolves a negative top-up by changing its Type and keeping the minus sign', async () => {
+    const { restoreFileReader } = await renderPageToReview(NEGATIVE_TOPUP_CSV);
+    try {
+      expect((screen.getByTestId('review-continue') as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByText(/the direction is unclear.*keep the minus sign/)).toBeTruthy();
+
+      fireEvent.click(screen.getByTestId('review-expand-2'));
+      fireEvent.click(screen.getByTestId('row-edit-2'));
+      fireEvent.change(screen.getByTestId('row-field-2-type'), {
+        target: { value: 'CASH WITHDRAWAL' },
+      });
+      expect(screen.getByTestId('row-preview-2').textContent).toContain('imports as WITHDRAWAL');
+      fireEvent.click(screen.getByTestId('row-apply-2'));
+
+      await waitFor(() => {
+        expect((screen.getByTestId('review-continue') as HTMLButtonElement).disabled).toBe(false);
+      });
+    } finally {
+      restoreFileReader();
+    }
+  });
+
+  it('shows a malformed line and lets the reviewer correct or ignore it', async () => {
+    const { restoreFileReader } = await renderPageToReview(MALFORMED_LINE_CSV);
+    try {
+      expect((screen.getByTestId('review-continue') as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByText(/This line has more fields than the header/)).toBeTruthy();
+      expect(screen.getByText('Line 3')).toBeTruthy();
+      // The raw line only appears once the reviewer opens the row.
+      expect(screen.queryByTestId('malformed-text-3')).toBeNull();
+
+      fireEvent.click(screen.getByTestId('review-expand-2'));
+      expect(screen.getByTestId('malformed-text-3').textContent).toContain('EUR 1,200.00,EUR');
 
       fireEvent.click(screen.getByTestId('row-ignore-2'));
       await waitFor(() => {
         expect((screen.getByTestId('review-continue') as HTMLButtonElement).disabled).toBe(false);
       });
+      fireEvent.click(screen.getByTestId('row-restore-2'));
+      await waitFor(() => {
+        expect((screen.getByTestId('review-continue') as HTMLButtonElement).disabled).toBe(true);
+      });
+
+      fireEvent.click(screen.getByTestId('row-edit-2'));
+      for (const [field, value] of [
+        ['totalAmount', 'EUR 1200.00'],
+        ['currency', 'EUR'],
+        ['fxRate', '1.0000'],
+      ]) {
+        fireEvent.change(screen.getByTestId(`row-field-2-${field}`), { target: { value } });
+      }
+      fireEvent.click(screen.getByTestId('row-apply-2'));
+      await waitFor(() => {
+        expect((screen.getByTestId('review-continue') as HTMLButtonElement).disabled).toBe(false);
+      });
+      expect(screen.getByTestId('review-edited-2')).toBeTruthy();
     } finally {
       restoreFileReader();
     }
