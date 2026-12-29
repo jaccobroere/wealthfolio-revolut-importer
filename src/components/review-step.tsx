@@ -43,7 +43,7 @@ const FILTER_LABELS: { key: ReviewFilter; label: string }[] = [
   { key: 'trades', label: 'Trades' },
   { key: 'cash', label: 'Cash' },
   { key: 'dividends', label: 'Dividends' },
-  { key: 'credits', label: 'Credits' },
+  { key: 'credits', label: 'Credits & charges' },
   { key: 'ignored', label: 'Ignored' },
 ];
 

@@ -215,7 +215,9 @@ export async function runImport(
       });
       continue;
     }
-    if (index.importedFingerprints.has(p.fingerprint)) {
+    const knownFingerprints =
+      p.draft.activityType === 'FEE' ? index.nonIncomeFingerprints : index.importedFingerprints;
+    if (knownFingerprints.has(p.fingerprint)) {
       result.skippedDuplicates += 1;
       continue;
     }

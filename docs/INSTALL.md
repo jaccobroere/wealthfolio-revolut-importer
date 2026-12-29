@@ -34,8 +34,11 @@ reviewing mappings. Re-import checks run before the final write.
 - Confirm that the export is the investment CSV, not another Revolut report.
 - Keep the original exported CSV unchanged and export it again if the header
   does not match the [supported format](FORMAT.md).
+- A row marked **Line N** does not have the expected fields. Expand it to see the
+  line as exported, then choose **Edit values** and **Apply**, or **Ignore row**
+  if it holds no transaction.
 - Correct unsupported activity types, malformed values, and currency errors in
-  the source export or exclude the affected file until it can be reviewed.
+  the review step, or ignore the affected rows there.
 - If the checksum does not match, download the release assets again.
 
 For a reproducible bug report, attach a small synthetic fixture or a redacted

@@ -87,6 +87,11 @@ Currency values, signed amounts, quantities, prices, and FX rates are validated
 strictly. Displayed-price rounding differences are reported as diagnostics;
 they do not silently change the source totals.
 
+A negative dividend, commission refund, or reward is imported as a cash charge,
+with a note in the review. A negative sale or top-up, an invalid or unsupported
+row, and a line with missing or extra fields block the import until you correct
+or ignore them in the review step. You do not need to edit the CSV.
+
 See [the input-format reference](docs/FORMAT.md) for the exact columns and
 validation rules.
 
@@ -108,6 +113,11 @@ guarantees.
 - Only the documented Revolut investment CSV schema is supported; other Revolut
   exports are not interchangeable.
 - Instrument mapping requires user review and a Wealthfolio market-data match.
+- Wealthfolio stores amounts without a sign, so a negative dividend is recorded
+  as a cash charge. This keeps your cash right, but dividend income stays gross.
+- Activities imported by older versions are not rewritten. See the
+  [0.8.1 release notes](docs/releases/0.8.1.md) if an earlier statement contained
+  negative amounts.
 - The addon does not provide investment, tax, or accounting advice.
 - A release ZIP is an addon package, not a standalone broker client.
 

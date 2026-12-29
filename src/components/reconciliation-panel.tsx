@@ -5,7 +5,7 @@
  * Shows:
  * - Net position movement per resolved asset (bought/sold/net per ticker).
  * - Cash movement per currency (deposits/withdrawals/net).
- * - Credits and dividends per currency.
+ * - Credits, dividends and charges per currency.
  * - Trade-rounding diagnostics: rows where `qty × displayed price` differs
  *   from `Total Amount` by more than 0.01 (Revolut rounds displayed prices).
  *   These are diagnostic only and never block import.
@@ -84,6 +84,12 @@ export function ReconciliationPanel({
             {report.dividendsByCurrency.length > 0 && (
               <Section title="Dividends per currency">
                 <DividendsTable state={state} />
+              </Section>
+            )}
+
+            {report.chargesByCurrency.length > 0 && (
+              <Section title="Charges per currency">
+                <ChargesTable state={state} />
               </Section>
             )}
 
@@ -332,6 +338,30 @@ function DividendsTable({ state }: { state: ImportState }) {
             <TableCell className="font-medium">{d.currency}</TableCell>
             <TableCell className="text-right">{d.count}</TableCell>
             <TableCell className="font-mono text-right">{d.total}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function ChargesTable({ state }: { state: ImportState }) {
+  const charges = state.reconciliation?.chargesByCurrency ?? [];
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Currency</TableHead>
+          <TableHead className="text-right">Count</TableHead>
+          <TableHead className="text-right">Total</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {charges.map((c) => (
+          <TableRow key={c.currency}>
+            <TableCell className="font-medium">{c.currency}</TableCell>
+            <TableCell className="text-right">{c.count}</TableCell>
+            <TableCell className="font-mono text-right">{c.total}</TableCell>
           </TableRow>
         ))}
       </TableBody>

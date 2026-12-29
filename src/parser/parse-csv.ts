@@ -1,8 +1,10 @@
 import Papa from 'papaparse';
+import { isCurrencyCode } from '../domain/money-value';
 import {
   HEADER_COUNT,
   REVOLUT_HEADERS,
   type HeaderValidation,
+  type LineIssue,
   type RevolutHeader,
   type RevolutSourceRow,
 } from '../domain/revolut-row';
@@ -76,19 +78,76 @@ function mapRow(
   };
 }
 
+interface CsvLine {
+  readonly cells: readonly string[];
+  /** 1-based line number in the file, counting the header and blank lines. */
+  readonly lineNumber: number;
+  readonly quotesBroken: boolean;
+}
+
+/**
+ * Split the document into lines of fields, without the lines that hold no value.
+ *
+ * A stray quote makes a CSV parser read the following lines as part of one
+ * field, which would hide them. Revolut fields never contain a line break, so
+ * in that case every line is parsed on its own.
+ */
+function readLines(text: string, physicalLines: readonly string[]): CsvLine[] {
+  const whole = Papa.parse<string[]>(text);
+  const swallowed =
+    whole.errors.some((e) => e.type === 'Quotes') ||
+    whole.data.some((cells) => cells.some((c) => /[\r\n]/.test(c)));
+  const records = swallowed
+    ? physicalLines.map((line) => {
+        const parsed = Papa.parse<string[]>(line, { delimiter: whole.meta.delimiter });
+        return {
+          cells: parsed.data[0] ?? [],
+          quotesBroken: parsed.errors.some((e) => e.type === 'Quotes'),
+        };
+      })
+    : whole.data.map((cells) => ({ cells, quotesBroken: false }));
+  return records
+    .map((record, i) => ({ ...record, lineNumber: i + 1 }))
+    .filter(({ cells }) => cells.some((c) => c.trim() !== ''));
+}
+
+/** Why a data line does not line up with the header, if it does not. */
+function lineIssueCode({ cells, quotesBroken }: CsvLine): LineIssue['code'] | undefined {
+  if (quotesBroken) return 'line.quotes';
+  if (cells.length < HEADER_COUNT) return 'line.missing-fields';
+  // Extra empty fields at the end carry no data and shift nothing.
+  if (cells.slice(HEADER_COUNT).some((c) => c.trim() !== '')) return 'line.extra-fields';
+  return undefined;
+}
+
+/**
+ * Whether Total Amount on a malformed line can be offered as a starting value.
+ * It may be split at a thousands comma or cut off at the end of the line; then
+ * the reviewer has to enter it from the line shown.
+ */
+function isTotalAmountIntact(
+  cells: readonly string[],
+  index: Readonly<Record<RevolutHeader, number>>,
+  code: LineIssue['code'],
+): boolean {
+  return (
+    code !== 'line.extra-fields' &&
+    index['Total Amount'] < cells.length - 1 &&
+    isCurrencyCode((cells[index.Currency] ?? '').trim())
+  );
+}
+
 /**
  * Parse a Revolut CSV document into a header validation plus typed raw rows.
  *
  * The header is always validated; when invalid, `rows` is empty so callers
- * fail fast on schema changes. Empty lines are skipped. Malformed CSV rows
- * (wrong column count after the header) are reported as header-error
- * actionable messages rather than silently shifted.
+ * fail fast on schema changes. Lines without any value are skipped. A line
+ * with missing fields, extra fields or broken quotes is kept as a row with a
+ * `lineIssue`, so it stays visible, counted and blocked until reviewed.
  */
 export function parseRevolutCsv(text: string): ParsedCsv {
-  const result = Papa.parse<string[]>(text ?? '', {
-    skipEmptyLines: 'greedy',
-  });
-  const grid = (result.data ?? []) as unknown as string[][];
+  const physicalLines = (text ?? '').split(/\r\n|\n|\r/);
+  const grid = readLines(text ?? '', physicalLines);
 
   if (grid.length === 0) {
     return {
@@ -104,7 +163,7 @@ export function parseRevolutCsv(text: string): ParsedCsv {
     };
   }
 
-  const headerCells = grid[0].map((c) => c.trim());
+  const headerCells = grid[0].cells.map((c) => c.trim());
   const header = validateHeader(headerCells);
 
   if (!header.ok) {
@@ -117,13 +176,24 @@ export function parseRevolutCsv(text: string): ParsedCsv {
   });
 
   const rows: RevolutSourceRow[] = [];
-  for (let r = 1; r < grid.length; r++) {
-    const cells = grid[r];
-    if (!cells || cells.length === 0) continue;
-    // Tolerate trailing all-empty cells but flag gross misalignment.
-    const nonEmpty = cells.filter((c) => c !== '').length;
-    if (nonEmpty === 0) continue;
-    rows.push(mapRow(cells, index));
+  for (const line of grid.slice(1)) {
+    const { cells, lineNumber } = line;
+    const row = mapRow(cells, index);
+    const code = lineIssueCode(line);
+    if (code === undefined) {
+      rows.push(row);
+      continue;
+    }
+    rows.push({
+      ...row,
+      totalAmount: isTotalAmountIntact(cells, index, code) ? row.totalAmount : '',
+      lineIssue: {
+        code,
+        lineNumber,
+        fieldCount: cells.length,
+        text: physicalLines[lineNumber - 1] ?? '',
+      },
+    });
   }
 
   return { header, rows };

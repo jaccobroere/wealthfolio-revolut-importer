@@ -27,7 +27,7 @@ export { IMPORTER_ID, IMPORTER_VERSION, SOURCE_SCHEMA_VERSION, SOURCE_TYPE };
 /**
  * Map a pure-core `ActivityType` (Revolut subset) to the SDK `ActivityType`.
  *
- * Revolut emits BUY, SELL, DIVIDEND, DEPOSIT, WITHDRAWAL, CREDIT, UNKNOWN.
+ * Revolut emits BUY, SELL, DIVIDEND, DEPOSIT, WITHDRAWAL, CREDIT, FEE, UNKNOWN.
  * `UNKNOWN` is blocked before conversion (never sent to the host), so this
  * function only receives the valid SDK-compatible subset.
  */

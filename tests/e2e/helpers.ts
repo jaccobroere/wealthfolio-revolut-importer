@@ -133,7 +133,7 @@ export async function prepareHost(page: Page): Promise<void> {
   const install = page.getByRole('button', { name: 'Install from File' }).first();
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), install.click()]);
   await chooser.setFiles(addonZip);
-  await page.getByRole('button', { name: /^Approve(?: & Install)?$/ }).click();
+  await page.getByRole('button', { name: /^Approve(?: & install)?$/i }).click();
   await expect(page.getByRole('heading', { name: 'Revolut Importer' }).first()).toBeVisible();
 
   await page.goto('/settings/accounts');
@@ -161,6 +161,12 @@ export async function prepareHost(page: Page): Promise<void> {
   // navigation pattern that the rest of the helper handles). DEGIRO's
   // working e2e uses the same trick: it doesn't assert visibility
   // after account creation.
+
+  // The update dialog can also mount late on the add-on page and block clicks
+  // there, so close it whenever it gets in the way.
+  await page.addLocatorHandler(page.getByRole('button', { name: 'Close dialog' }), (close) =>
+    close.click(),
+  );
 }
 
 /** Upload the synthetic cash fixture and advance it to explicit import confirmation. */

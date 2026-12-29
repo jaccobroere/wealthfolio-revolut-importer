@@ -70,9 +70,13 @@ export function changedFields(row: RevolutSourceRow, patch: RowPatch): EditableF
   });
 }
 
-/** Apply a patch to a row, returning a new row. Unknown/equal fields are ignored. */
+/**
+ * Apply a patch to a row, returning a new row. Unknown/equal fields are ignored.
+ * The reviewer has now confirmed every value, so a line issue is cleared.
+ */
 export function applyRowPatch(row: RevolutSourceRow, patch: RowPatch): RevolutSourceRow {
-  const next: Record<string, string> = { ...row };
+  const { lineIssue: _confirmed, ...fields } = row;
+  const next: Record<string, string> = { ...fields };
   for (const f of changedFields(row, patch)) {
     next[f] = patch[f] as string;
   }
@@ -83,11 +87,12 @@ export function applyRowPatch(row: RevolutSourceRow, patch: RowPatch): RevolutSo
  * Reduce a patch to the fields that actually change the row.
  *
  * Returns `null` when the patch is a no-op, so callers can drop the override
- * entirely instead of recording an edit that changes nothing.
+ * entirely instead of recording an edit that changes nothing. On a malformed
+ * line an unchanged patch still counts: it confirms the values as they are.
  */
 export function normalizePatch(row: RevolutSourceRow, patch: RowPatch): RowPatch | null {
   const changed = changedFields(row, patch);
-  if (changed.length === 0) return null;
+  if (changed.length === 0 && !row.lineIssue) return null;
   const out: RowPatch = {};
   for (const f of changed) out[f] = patch[f] as string;
   return out;

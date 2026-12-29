@@ -16,8 +16,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { isAssetBackedActivityType } from '../domain/activity-draft';
 import type { RowOutcome } from '../domain/import-outcome';
-import type { RevolutSourceRow } from '../domain/revolut-row';
+import { sourceRowLabel, type RevolutSourceRow } from '../domain/revolut-row';
 import type { RowOverride, RowOverrides } from '../domain/row-override';
+import { describeReason } from '../validation/describe-reason';
 import { RowEditor } from './row-editor';
 import type { ResolvedSecurity } from '../state/import-state';
 import type { ExistingMatch } from '../duplicates/existing-match';
@@ -78,13 +79,14 @@ export function ReviewTable({
           <TableHead>Date</TableHead>
           <TableHead className="w-24">Quantity</TableHead>
           <TableHead>Amount</TableHead>
-          <TableHead className="w-24">Reasons</TableHead>
+          <TableHead className="min-w-56">Reasons and notes</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
         {outcomes.map((o) => {
           const isOpen = expanded === o.rowIndex;
           const source = sourceRows[o.rowIndex - 1];
+          const label = sourceRowLabel(source, o.rowIndex);
           return [
             <TableRow key={o.rowIndex} className={o.kind === 'ignored' ? 'opacity-60' : undefined}>
               <TableCell className="p-0">
@@ -94,7 +96,7 @@ export function ReviewTable({
                   className="h-7 w-7 p-0"
                   onClick={() => setExpanded(isOpen ? null : o.rowIndex)}
                   aria-expanded={isOpen}
-                  aria-label={`Reviewer actions for source row ${o.rowIndex}`}
+                  aria-label={`Reviewer actions for source ${label.toLowerCase()}`}
                   data-testid={`review-expand-${o.rowIndex}`}
                 >
                   {isOpen ? (
@@ -104,7 +106,9 @@ export function ReviewTable({
                   )}
                 </Button>
               </TableCell>
-              <TableCell className="font-mono text-xs">{o.rowIndex}</TableCell>
+              <TableCell className="font-mono text-xs">
+                {source?.lineIssue ? label : o.rowIndex}
+              </TableCell>
               <TableCell className="text-xs">{o.sourceType}</TableCell>
               <TableCell className="text-xs">{o.draft?.activityType ?? '—'}</TableCell>
               <TableCell>
@@ -150,7 +154,7 @@ export function ReviewTable({
                 {o.draft ? `${o.draft.totalAmount.amount} ${o.draft.currency}` : '—'}
               </TableCell>
               <TableCell className="text-xs">
-                {o.reasons.length > 0 ? o.reasons.join(', ') : '—'}
+                {[...o.reasons, ...(o.notes ?? [])].map(describeReason).join(', ') || '—'}
               </TableCell>
             </TableRow>,
             isOpen && source ? (

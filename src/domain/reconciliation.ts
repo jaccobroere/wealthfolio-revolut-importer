@@ -36,6 +36,13 @@ export interface DividendEntry {
   readonly total: string;
 }
 
+/** Charges (`FEE`) from negative dividends, refunds and rewards. */
+export interface ChargeEntry {
+  readonly currency: Currency;
+  readonly count: number;
+  readonly total: string;
+}
+
 /**
  * Diagnostic variance between `quantity x displayed unit price` and the
  * authoritative source `Total Amount`. Variance is absolute, computed with
@@ -54,5 +61,6 @@ export interface ReconciliationReport {
   readonly cashByCurrency: readonly CashMovement[];
   readonly creditsByCurrency: readonly CreditEntry[];
   readonly dividendsByCurrency: readonly DividendEntry[];
+  readonly chargesByCurrency: readonly ChargeEntry[];
   readonly tradeRoundingVariances: readonly TradeRoundingVariance[];
 }
