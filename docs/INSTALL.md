@@ -38,7 +38,7 @@ reviewing mappings. Re-import checks run before the final write.
   line as exported, then choose **Edit values** and **Apply**, or **Ignore row**
   if it holds no transaction.
 - Correct unsupported activity types, malformed values, and currency errors in
-  the source export or exclude the affected file until it can be reviewed.
+  the review step, or ignore the affected rows there.
 - If the checksum does not match, download the release assets again.
 
 For a reproducible bug report, attach a small synthetic fixture or a redacted
